@@ -362,7 +362,7 @@ export function snapshot(options: SnapshotOptions = {}): Snapshot {
       c.ticks = findTicks(el, name, stepsCount && stepsCount <= 11 ? stepsCount : undefined);
     } else if (role === "textbox" && !sensitive) {
       const v = tag === "input" || tag === "textarea" ? (el as HTMLInputElement).value : el.textContent ?? "";
-      c.value = clean(v).slice(0, 80);
+      c.value = clean(v); // full here; describe() clips what is sent
     } else if (role === "checkbox" || role === "radio" || role === "switch") {
       c.checked = tag === "input" ? (el as HTMLInputElement).checked : el.getAttribute("aria-checked") === "true";
     } else if (role === "combobox" && tag === "select") {
@@ -380,7 +380,11 @@ export function snapshot(options: SnapshotOptions = {}): Snapshot {
   return { controls, url: view?.location?.href ?? "", title: ownerDoc.title, text: describe(controls) };
 }
 
-/** One line per control. No page prose and no sensitive values, so it is safe to send to a model. */
+/**
+ * One line per control. No page prose and no sensitive values, so it is safe to send to a model.
+ * Names and values are clipped to 80 characters and sections to 60 here. The Control objects keep
+ * them whole, so an app can check the full text (see beforePlan).
+ */
 export function describe(controls: Control[]): string {
   return controls
     .map((c) => {
@@ -392,7 +396,7 @@ export function describe(controls: Control[]): string {
       } else if (c.sensitive) {
         bits.push("sensitive");
       } else if (c.value) {
-        bits.push(`value="${c.value}"`);
+        bits.push(`value="${c.value.slice(0, 80)}"`);
       }
       if (c.checked !== undefined) bits.push(c.checked ? "checked" : "unchecked");
       if (c.testId) bits.push(`testid=${c.testId}`);

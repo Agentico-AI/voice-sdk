@@ -272,6 +272,9 @@ export interface ModelPlanResponse {
 }
 
 /** Ask the server's model for a plan. Only the trimmed control list leaves the page. */
+/** Return a changed request, a message to refuse with, or false to refuse with a default message. */
+export type BeforePlan = (request: ModelPlanRequest, page: Snapshot) => ModelPlanRequest | string | false | void | Promise<ModelPlanRequest | string | false | void>;
+
 /** The server refused or failed to plan. message is the server's own error, safe to show. */
 export class PlanError extends Error {
   constructor(
@@ -290,7 +293,7 @@ export async function planWithModel(
   commands: Command[],
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
-  beforePlan?: (request: ModelPlanRequest) => ModelPlanRequest | false | void | Promise<ModelPlanRequest | false | void>,
+  beforePlan?: BeforePlan,
 ): Promise<Plan & { say?: string }> {
   let body: ModelPlanRequest = {
     utterance,
@@ -299,8 +302,14 @@ export async function planWithModel(
     commands: commands.map((c) => ({ id: c.id, label: c.label, phrases: c.phrases })),
   };
   if (beforePlan) {
-    const changed = await beforePlan(body);
-    if (changed === false) return { steps: [], confidence: 0, source: "model" };
+    let changed: Awaited<ReturnType<BeforePlan>>;
+    try {
+      changed = await beforePlan(body, snap); // snap: every control whole, with its element
+    } catch {
+      return { steps: [], confidence: 0, source: "model", say: "That can't be sent." }; // a thrown message could hold the content
+    }
+    if (changed === false) return { steps: [], confidence: 0, source: "model", say: "I can't send that to be worked out." };
+    if (typeof changed === "string") return { steps: [], confidence: 0, source: "model", say: changed };
     if (changed) body = changed;
   }
   const res = await fetchImpl(`${endpoint.replace(/\/$/, "")}/plan`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });

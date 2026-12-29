@@ -76,3 +76,16 @@ test("script tag and <voice-button> work in plain HTML", async ({ page }) => {
   await page.locator("voice-overlay").getByRole("button", { name: "Confirm" }).click();
   await expect(page.locator("#sent")).toHaveText("Sent!");
 });
+
+test("the voice panel works while a modal dialog is open", async ({ page }) => {
+  await page.goto("/dialog");
+  await page.getByRole("button", { name: "Add domain" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a domain" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Type a command" }).click();
+  const panelInput = page.locator("voice-overlay").getByRole("textbox");
+  await panelInput.click();
+  await page.keyboard.type("hello");
+  await expect(dialog).toBeVisible(); // a click in the panel didn't close it
+  await expect(panelInput).toHaveValue("hello"); // and focus stayed in the panel's text box
+});

@@ -166,3 +166,134 @@ describe("beta.3 hooks", () => {
     expect(sent).toBe(0);
   });
 });
+
+describe("beta.4", () => {
+  it("the snapshot keeps whole values and labelledby names; only the sent text is clipped", async () => {
+    const { snapshot } = await import("../src");
+    const long = "x".repeat(120);
+    document.body.innerHTML = `<span id="lbl">Notes for the accountant ${"y".repeat(100)}</span><input aria-labelledby="lbl" value="${long}">`;
+    const snap = snapshot();
+    const c = snap.controls.find((k) => k.role === "textbox")!;
+    expect(c.value).toBe(long);
+    expect(c.name.length).toBeGreaterThan(100);
+    expect(snap.text).toContain(`value="${"x".repeat(80)}"`);
+    expect(snap.text).not.toContain("x".repeat(81));
+  });
+
+  it("beforePlan gets the full snapshot and can refuse with its own message", async () => {
+    document.body.innerHTML = `<h1>Domains</h1><input aria-label="Note" value="${"z".repeat(100)}">`;
+    let sent = 0;
+    const fetchImpl = (async (url: string) => (String(url).endsWith("/plan") && sent++, Response.json({ speech: true, plan: true, tools: false }))) as unknown as typeof fetch;
+    let seenValue = "";
+    nav = createVoice({ speech: "gateway", speakBack: false, ui: false, planner: "model", fetch: fetchImpl, beforePlan: (_req, page) => ((seenValue = page.controls.find((c) => c.role === "textbox")?.value ?? ""), "That page has something I won't send.") });
+    expect(await nav.run("do the thing")).toBe("That page has something I won't send.");
+    expect(seenValue.length).toBe(100);
+    expect(sent).toBe(0);
+  });
+
+  it("every chunk of one spoken reply carries the same reply id", async () => {
+    const { GatewayVoice } = await import("../src");
+    const headers: Headers[] = [];
+    const fetchImpl = (async (_u: string, init: RequestInit) => (headers.push(new Headers(init.headers)), new Response(new Blob([new Uint8Array([1])], { type: "audio/mpeg" })))) as unknown as typeof fetch;
+    const voice = new GatewayVoice("/api/voice", fetchImpl);
+    (globalThis as { Audio?: unknown }).Audio = class {
+      onended?: () => void;
+      play() {
+        setTimeout(() => this.onended?.(), 1);
+        return Promise.resolve();
+      }
+      pause() {}
+      addEventListener(t: string, f: () => void) {
+        if (t === "ended") this.onended = f;
+      }
+      removeEventListener() {}
+    };
+    URL.createObjectURL ??= () => "blob:x";
+    URL.revokeObjectURL ??= () => undefined;
+    await voice.speak("First sentence here. Second sentence here. Third one to finish it off nicely.").catch(() => undefined);
+    const ids = new Set(headers.map((h) => h.get("x-voice-reply")));
+    expect(headers.length).toBeGreaterThan(0);
+    expect(ids.size).toBe(1);
+  });
+
+  it("an app that names a speech model, or no voice, beats VOICE_TTS_VOICE", async () => {
+    process.env.VOICE_TTS_VOICE = "env-voice";
+    try {
+      const voices: unknown[] = [];
+      const ai = { generateSpeech: (async (o: { voice?: string }) => (voices.push(o.voice), { audio: { uint8Array: new Uint8Array([1]), mediaType: "audio/mpeg" } })) as never };
+      const speak = () => new Request("http://x/api/voice/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "hi" }) });
+      await voiceRoutes({ configured: () => true, ai, models: { voice: undefined } }).POST(speak());
+      await voiceRoutes({ configured: () => true, ai, models: { tts: "microsoft/mai-voice-2.1-flash" } }).POST(speak());
+      await voiceRoutes({ configured: () => true, ai }).POST(speak());
+      expect(voices).toEqual([undefined, undefined, "env-voice"]);
+    } finally {
+      delete process.env.VOICE_TTS_VOICE;
+    }
+  });
+
+  it("counts as set up on Vercel, where the OIDC token comes with each request", async () => {
+    const prev = { key: process.env.AI_GATEWAY_API_KEY, vercel: process.env.VERCEL };
+    delete process.env.AI_GATEWAY_API_KEY;
+    delete process.env.VERCEL;
+    try {
+      const { GET } = voiceRoutes();
+      const status = (h: Record<string, string> = {}) => GET(new Request("http://x/api/voice/status", { headers: h })).then((r) => r.json());
+      expect(await status()).toMatchObject({ speech: false });
+      expect(await status({ "x-vercel-oidc-token": "t" })).toMatchObject({ speech: true });
+    } finally {
+      if (prev.key !== undefined) process.env.AI_GATEWAY_API_KEY = prev.key;
+      if (prev.vercel !== undefined) process.env.VERCEL = prev.vercel;
+    }
+  });
+});
+
+describe("hearing the app's own words", () => {
+  it("fixes a merged word that sounds like an app phrase", async () => {
+    const { fixMishears } = await import("../src");
+    expect(fixMishears("Adventure called Harbour Kite", ["Add venture", "Brand", "Domains"])).toBe("add venture called Harbour Kite");
+    expect(fixMishears("adventure.", ["Add venture"])).toBe("add venture.");
+  });
+
+  it("leaves words the app really uses alone", async () => {
+    const { fixMishears } = await import("../src");
+    expect(fixMishears("open adventure co", ["Add venture", "Adventure Co"])).toBe("open adventure co");
+    expect(fixMishears("add venture", ["Add venture"])).toBe("add venture");
+    expect(fixMishears("open brand", ["Add venture", "Brand"])).toBe("open brand");
+  });
+
+  it("works out of the box from what's on screen", async () => {
+    document.body.innerHTML = `<button type="button" id="b">Add venture</button>`;
+    let clicked = 0;
+    document.getElementById("b")!.addEventListener("click", () => clicked++);
+    nav = createVoice({ speech: "none", speakBack: false, planner: "local", agent: { settleMs: 5 } });
+    const heard: string[] = [];
+    nav.on("heard", (t) => heard.push(t));
+    await nav.handleText("Adventure");
+    expect(heard).toEqual(["add venture"]);
+    expect(clicked).toBe(1);
+  });
+
+  it("app corrections run first, for anything the page doesn't show", async () => {
+    nav = createVoice({ speech: "none", speakBack: false, corrections: { "lunch a": "Launcha" }, agent: false });
+    const heard: string[] = [];
+    nav.on("heard", (t) => heard.push(t));
+    await nav.handleText("open lunch a settings");
+    expect(heard).toEqual(["open Launcha settings"]);
+  });
+});
+
+describe("sounds instead of read-backs", () => {
+  it("plays a ding and stays quiet on success, and a dull tone on failure", async () => {
+    document.body.innerHTML = `<h1>Brand</h1><button type="button">Generate concepts</button>`;
+    const played: string[] = [];
+    nav = createVoice({ speech: "none", planner: "local", feedback: "sounds", agent: { settleMs: 5 } });
+    const chimes = (nav as unknown as { chimes: { play(k: string): void } }).chimes;
+    chimes.play = (k: string) => void played.push(k);
+    const spoken: string[] = [];
+    (nav as unknown as { voice: unknown }).voice = { kind: "browser", unlock() {}, cancel() {}, speak: async (t: string) => (spoken.push(t), true) };
+    await nav.run("click generate concepts");
+    await nav.run("click the purple elephant");
+    expect(played).toEqual(["ok", "fail"]);
+    expect(spoken).toEqual([]);
+  });
+});
