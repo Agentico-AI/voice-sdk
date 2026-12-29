@@ -1,0 +1,67 @@
+# Voice SDK
+
+[![npm](https://img.shields.io/npm/v/@agentico-ai/voice-sdk/beta?label=npm%20beta)](https://www.npmjs.com/package/@agentico-ai/voice-sdk) [![CI](https://github.com/Agentico-AI/voice-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/Agentico-AI/voice-sdk/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/licence-MIT-blue)](./LICENSE)
+
+Voice navigation for any web app. Say "open the brand, set creativity to wild and click Generate" and it does it: it reads your page the way a screen reader does, plans the steps, asks before anything risky, and reads back what it did. MIT licensed.
+
+> Beta. Install with `@beta` until 0.1.0 ships.
+
+## Quickstart (Next.js, 3 steps)
+
+```bash
+npm i @agentico-ai/voice-sdk@beta ai zod
+```
+```ts
+// app/api/voice/[action]/route.ts
+import { voiceRoutes } from "@agentico-ai/voice-sdk/next";
+export const { GET, POST } = voiceRoutes();
+```
+```tsx
+<VoiceButton />  // from "@agentico-ai/voice-sdk/react", in any client component
+```
+
+In production, pass `voiceRoutes({ auth: (req) => ... })` so only signed-in users can spend your Gateway credit (calls are refused without it). Set `AI_GATEWAY_API_KEY` for AI Gateway speech and planning. Without it, Voice SDK uses the browser's free speech (Web Speech API) and its built-in planner.
+
+## Any frontend, one script tag
+
+```html
+<script src="https://unpkg.com/@agentico-ai/voice-sdk/dist/voice.global.js"></script>
+<voice-button speech="browser"></voice-button>
+```
+
+Works in plain HTML, Vue, Svelte, Angular, Tauri and Rust/WASM frontends (Leptos, Yew, Dioxus), because it's a standard custom element over the DOM.
+
+## What it does
+
+- **Reads the page by itself.** Links, buttons, tabs, inputs, selects, checkboxes, native and ARIA sliders (Radix included), headings and sections, from roles and accessible names. No annotations needed. Optional hints: `data-voice-hint`, `data-voice-risk="high"`, `data-voice-ticks`, `data-voice="off"`.
+- **Plans from one sentence.** A built-in planner handles "go to X", "click X", "set X to Y", "type Y into X", "steer it Y" and chains with "and then". If it isn't sure, your server's model plans from a trimmed list of controls (no page text, no sensitive fields).
+- **Your commands first.** `commands: [{ id, phrases: ["create (a) quote for {client}"], run }]`, or `registerAction({ id, label, run })`.
+- **Safe by rules.** Delete, pay, send, publish and similar ask first, every time. Pay and delete can't be trusted away. Password, card and one-time-code fields are never typed into. Escape or Stop cancels everything.
+- **Push-to-talk or hands-free.** `mode: "push"`: hold **Alt+V** (or the button) while you talk, let go to send. Change the key with `hotkey: "Control+Shift+Space"`, or `hotkey: false` for none. In hands-free mode the hotkey turns voice on and off.
+- **Any AI provider.** Model id strings go through Vercel AI Gateway. Or pass any AI SDK provider model, e.g. OpenRouter for planning: `voiceRoutes({ models: { plan: createOpenRouter()("anthropic/claude-haiku-5.5") } })`. Speech needs a provider with speech models (Gateway, OpenAI, ElevenLabs and others).
+- **Hands-free.** End-of-turn detection from the mic level and talking over a reply to interrupt it (Gateway mode), or Web Speech recognition (browser mode). A visible indicator whenever the mic is on.
+- **Falls back.** If the Gateway speech call fails, it switches to the browser's speech for the rest of the session.
+
+## Imports (one package)
+
+| Package | What |
+|---|---|
+| `@agentico-ai/voice-sdk` | Framework-free core, `<voice-button>`, script-tag bundle |
+| `@agentico-ai/voice-sdk/react` | `useVoice()` and `<VoiceButton>`, lazy-loads the core on first press |
+| `@agentico-ai/voice-sdk/next` | `voiceRoutes()`: transcribe, speak, plan and tools via the AI SDK and AI Gateway. Plain Fetch handlers, so Hono, SvelteKit and Remix work too |
+
+## Browser support
+
+Gateway mode works wherever `MediaRecorder` does (Chrome, Edge, Safari, Firefox). Browser mode needs the Web Speech API: Chrome, Edge and Safari yes; **Firefox has no speech recognition**, so it falls back to typing. Chrome's recognition sends audio to Google unless on-device recognition is available.
+
+## Develop
+
+```bash
+npm install
+npm run build        # packages
+npm test             # unit tests (Vitest)
+npm run test:e2e     # the Launcha acceptance script in the demo (Playwright)
+npm run demo         # http://localhost:3077
+```
+
+See [ROADMAP.md](./ROADMAP.md) for what is next, [CONTRIBUTING.md](./CONTRIBUTING.md) to help, and [SECURITY.md](./SECURITY.md) to report a safety bug.

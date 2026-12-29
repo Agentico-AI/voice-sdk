@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["node"], "rootDir": "src", "outDir": "dist", "noEmit": true },
+  "include": ["src"]
+}

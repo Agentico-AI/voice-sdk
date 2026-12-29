@@ -1,0 +1,91 @@
+{
+  "name": "@agentico-ai/voice-sdk",
+  "version": "0.1.0-beta.0",
+  "description": "Voice control for any web app: reads the page, plans from one sentence, asks before risky actions. Core, Web Component, React and Next.js route helpers.",
+  "license": "MIT",
+  "author": "Agentico Pty Ltd",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Agentico-AI/voice-sdk.git",
+    "directory": "packages/voice-sdk"
+  },
+  "homepage": "https://github.com/Agentico-AI/voice-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/Agentico-AI/voice-sdk/issues"
+  },
+  "type": "module",
+  "sideEffects": [
+    "./dist/auto.js",
+    "./dist/voice.global.js"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
+    },
+    "./next": {
+      "types": "./dist/next.d.ts",
+      "import": "./dist/next.js"
+    },
+    "./auto": {
+      "types": "./dist/auto.d.ts",
+      "import": "./dist/auto.js"
+    },
+    "./voice.js": "./dist/voice.global.js",
+    "./package.json": "./package.json"
+  },
+  "unpkg": "./dist/voice.global.js",
+  "jsdelivr": "./dist/voice.global.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "voice",
+    "speech",
+    "voice-control",
+    "navigation",
+    "accessibility",
+    "web-component",
+    "react",
+    "nextjs",
+    "ai-sdk",
+    "agent"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "beta"
+  },
+  "scripts": {
+    "build": "tsup",
+    "prepublishOnly": "npm run build",
+    "prepack": "node ../../scripts/copy-readme.mjs"
+  },
+  "peerDependencies": {
+    "ai": ">=7.0.0",
+    "react": ">=18",
+    "zod": ">=4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "ai": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
+  }
+}

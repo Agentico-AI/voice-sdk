@@ -1,0 +1,37 @@
+{
+  "name": "voice-sdk-monorepo",
+  "private": true,
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @agentico-ai/voice-sdk",
+    "test": "vitest run",
+    "typecheck": "tsc -p packages/voice-sdk --noEmit",
+    "test:e2e": "playwright test",
+    "demo": "npm run dev -w voice-sdk-demo",
+    "lint:dashes": "node scripts/no-em-dash.mjs",
+    "version-packages": "changeset version && npm install --package-lock-only --no-audit --no-fund",
+    "release": "npm run build && changeset publish",
+    "changeset": "changeset"
+  },
+  "devDependencies": {
+    "@changesets/changelog-github": "^2.0.1",
+    "@changesets/cli": "^3.2.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "ai": "^7.1.21",
+    "jsdom": "^31.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsup": "^9.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  },
+  "type": "module"
+}

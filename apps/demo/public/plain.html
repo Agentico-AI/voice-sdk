@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en-AU">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Voice SDK: plain HTML</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 20px; }
+      section { border: 1px solid #ccc; border-radius: 10px; padding: 16px 20px; margin: 16px 0; }
+    </style>
+    <!-- The whole setup for plain HTML, Vue, Svelte, Tauri, Leptos, Yew or Dioxus: -->
+    <script src="/voice.js"></script>
+  </head>
+  <body>
+    <h1>Plain HTML, no framework</h1>
+    <voice-button speech="browser"></voice-button>
+    <nav aria-label="Main"><a href="#pricing">Pricing</a> · <a href="#contact">Contact</a></nav>
+    <section id="pricing"><h2>Pricing</h2><label>Seats <input type="range" min="1" max="50" value="5" id="seats" /></label> <output id="seats-out">5</output></section>
+    <section id="contact"><h2>Contact</h2><label>Your message <textarea id="msg"></textarea></label> <button type="button" id="send">Send message</button><p id="sent"></p></section>
+    <script>
+      document.getElementById("seats").addEventListener("input", (e) => (document.getElementById("seats-out").textContent = e.target.value));
+      document.getElementById("send").addEventListener("click", () => (document.getElementById("sent").textContent = "Sent!"));
+    </script>
+  </body>
+</html>
