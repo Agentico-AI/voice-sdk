@@ -1,5 +1,11 @@
 # @agentico-ai/voice-sdk
 
+## 0.1.0-beta.7
+
+### Patch Changes
+
+- [#21](https://github.com/Agentico-AI/voice-sdk/pull/21) [`fba2468`](https://github.com/Agentico-AI/voice-sdk/commit/fba24680ddfc3dcc74b49f34d7a35289eeacc556) Thanks [@roblineker](https://github.com/roblineker)! - From the Dispatch Eve trial: `agent.riskWords` adds an app's own ask-first words, `placeholder` changes the panel's typing hint, an `auth` hook that throws now refuses with 401 (reported as `voice.auth`) instead of a raw 500, and letting go of V before the mic is ready says "Mic's on. Hold V while you talk." instead of nothing.
+
 ## 0.1.0-beta.6
 
 ### Patch Changes
