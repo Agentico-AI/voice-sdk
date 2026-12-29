@@ -9,6 +9,11 @@ import { recordingToWav } from "./audio";
  * The orchestrator switches gateway to browser when the provider fails.
  */
 
+function replyId(): string {
+  const c = (globalThis as { crypto?: Crypto }).crypto;
+  return c?.randomUUID ? c.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
 export class SpeechFailure extends Error {
   constructor(
     message: string,
@@ -360,8 +365,11 @@ export class GatewayVoice implements Voice {
     const el = this.audio();
     const chunks = splitForSpeech(speakableText(text));
     if (!chunks.length) return true;
+    // Every chunk of one reply carries the same reply id, so the server can reserve once per reply.
+    const reply = replyId();
+    let n = 0;
     const load = (chunk: string) =>
-      this.fetchImpl(`${this.endpoint}/speak`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: chunk }) }).then(async (res) => {
+      this.fetchImpl(`${this.endpoint}/speak`, { method: "POST", headers: { "content-type": "application/json", "x-voice-reply": reply, "x-voice-chunk": `${n++}/${chunks.length}` }, body: JSON.stringify({ text: chunk }) }).then(async (res) => {
         if (!res.ok) throw new SpeechFailure(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't read that out.", "provider");
         return URL.createObjectURL(await res.blob());
       });

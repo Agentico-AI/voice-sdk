@@ -97,6 +97,16 @@ export class Overlay {
     // Keep the panel's clicks and focus to itself, so an open dialog in the app (Radix, shadcn,
     // Headless UI, MUI) doesn't take a click in the voice panel as a click outside and close.
     for (const type of ["pointerdown", "mousedown", "touchstart", "focusin"]) this.host.addEventListener(type, (e) => e.stopPropagation());
+    // A modal dialog's focus trap (Radix FocusScope, focus-trap) pulls focus back when it moves
+    // outside the dialog. Hide that one focusout, the move into the voice panel, from the dialog.
+    this.doc = doc;
+    doc.addEventListener("focusout", this.keepFocus, true);
+    // Modal dialogs also aria-hide everything else; the panel the user opened stays readable.
+    this.unhide = new ((doc.defaultView as (Window & typeof globalThis) | null)?.MutationObserver ?? MutationObserver)(() => {
+      if (this.host.getAttribute("aria-hidden") === "true") this.host.removeAttribute("aria-hidden");
+      if (this.host.hasAttribute("inert")) this.host.removeAttribute("inert");
+    });
+    this.unhide.observe(this.host, { attributes: true, attributeFilter: ["aria-hidden", "inert"] });
     this.root = this.host.attachShadow({ mode: "open" });
     const win = doc.defaultView as (Window & typeof globalThis) | null;
     if (win && "adoptedStyleSheets" in this.root && typeof win.CSSStyleSheet === "function" && "replaceSync" in win.CSSStyleSheet.prototype) {
@@ -243,6 +253,15 @@ export class Overlay {
 
   destroy(): void {
     caf(this.raf);
+    this.doc?.removeEventListener("focusout", this.keepFocus, true);
+    this.unhide?.disconnect();
     this.host.remove();
   }
+
+  private doc?: Document;
+  private unhide?: MutationObserver;
+  private keepFocus = (e: FocusEvent) => {
+    const to = e.relatedTarget as Node | null;
+    if (to && (to === this.host || this.host.contains(to))) e.stopPropagation();
+  };
 }

@@ -117,8 +117,11 @@ export interface VoiceRouteOptions {
    * a reasoning setting. model, system, prompt and output can't be overridden.
    */
   planSettings?: Record<string, unknown>;
-  /** Is speech set up? Default: every model is a provider model, or an AI Gateway key or Vercel OIDC token is present. */
-  configured?: () => boolean;
+  /**
+   * Is speech set up? Default: every model is a provider model, or there's an AI Gateway key, a
+   * Vercel OIDC token (env or request header), or it's running on Vercel, where OIDC is automatic.
+   */
+  configured?: (request?: Request) => boolean;
   maxAudioBytes?: number;
   maxSpeakChars?: number;
   timeoutMs?: number;
@@ -246,14 +249,15 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
   // Env overrides only fill in models the app didn't set, so the app's own config always wins.
   if (env.VOICE_STT_MODEL && !options.models?.stt) models.stt = env.VOICE_STT_MODEL;
   if (env.VOICE_TTS_MODEL && !options.models?.tts) models.tts = env.VOICE_TTS_MODEL;
-  if (env.VOICE_TTS_VOICE && !options.models?.voice) models.voice = env.VOICE_TTS_VOICE;
+  // The app choosing a speech model, or naming no voice on purpose, also beats the env voice.
+  if (env.VOICE_TTS_VOICE && !options.models?.tts && !(options.models && "voice" in options.models)) models.voice = env.VOICE_TTS_VOICE;
   if (env.VOICE_PLAN_MODEL && !options.models?.plan) models.plan = env.VOICE_PLAN_MODEL;
   const ai = { transcribe, generateSpeech, generateText, ...options.ai };
   const maxAudio = options.maxAudioBytes ?? 8 * 1024 * 1024;
   const maxSpeak = options.maxSpeakChars ?? 1200;
   const timeoutMs = options.timeoutMs ?? 25_000;
   const needsGateway = [models.stt, models.tts, models.plan].some(usesGateway);
-  const configured = options.configured ?? (() => !needsGateway || !!(env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN));
+  const configured = options.configured ?? ((request?: Request) => !needsGateway || !!(env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN || env.VERCEL || request?.headers.get("x-vercel-oidc-token")));
   const report = (code: string, e: unknown) => options.onError?.(code, { name: e instanceof Error ? e.name : typeof e });
   const maxJson = options.maxJsonBytes ?? 100_000;
   let warned = false;
@@ -408,7 +412,7 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     const params = context?.params ? await context.params : undefined;
     const action = actionFrom(request, params);
     if (!(await allowed(request))) return json({ error: "Sign in first." }, 401);
-    if ((action === "transcribe" || action === "speak" || action === "plan") && !configured()) return json({ error: "Voice isn't set up on the server." }, 503);
+    if ((action === "transcribe" || action === "speak" || action === "plan") && !configured(request)) return json({ error: "Voice isn't set up on the server." }, 503);
     try {
       switch (action) {
         case "transcribe":
@@ -443,7 +447,7 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     const params = context?.params ? await context.params : undefined;
     if (actionFrom(request, params) !== "status") return json({ error: "Not found." }, 404);
     if (!(await allowed(request))) return json({ speech: false, plan: false, tools: false }, 401);
-    const ok = configured();
+    const ok = configured(request);
     return json({ speech: ok, plan: ok, tools: !!options.tools });
   }
 

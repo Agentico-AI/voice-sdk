@@ -1,10 +1,11 @@
 import { perform, settle, StepError } from "./executor";
 import { Overlay } from "./overlay";
-import { matchCommand, planLocal, planWithModel, PlanError, resolve, type ModelPlanRequest, type ResolveContext } from "./planner";
+import { Chimes } from "./sounds";
+import { matchCommand, planLocal, planWithModel, PlanError, resolve, type BeforePlan, type ResolveContext } from "./planner";
 import { assess, riskOfText } from "./safety";
 import { accessibleName, snapshot, visibleText } from "./snapshot";
 import { BrowserEar, BrowserVoice, browserSpeechSupport, FallbackVoice, GatewayEar, GatewayVoice, SpeechFailure, type Ear, type EarHandlers, type Voice } from "./speech";
-import { listJoin, normalise } from "./text";
+import { fixMishears, listJoin, normalise } from "./text";
 import type { AgentOptions, Command, Control, Listener, Plan, VoiceEvents, VoiceState, SpeechMode, Step } from "./types";
 
 export interface VoiceOptions {
@@ -26,8 +27,28 @@ export interface VoiceOptions {
   ui?: boolean;
   /** Where the overlay sits. Default "bottom-right". Fine-tune with the --voice-offset-x and --voice-offset-y CSS variables. */
   uiPosition?: "bottom-right" | "bottom-left" | "top-right" | "top-left";
-  /** Read results aloud. Default true. */
+  /** Read results aloud. Default true. false turns off all speech, confirm questions included. */
   speakBack?: boolean;
+  /**
+   * How it tells you it's done. "voice" (default): reads back what it did. "sounds": a ding when
+   * it worked and a dull tone when it didn't, with no running commentary. Answers you asked for
+   * (from a read-only tool or a command that calls say) and confirm questions are still spoken.
+   * "both": the sounds and the read-back.
+   */
+  feedback?: "voice" | "sounds" | "both";
+  /**
+   * Fix words the speech model often mishears, before anything is planned, e.g.
+   * { adventure: "add venture" }. Whole words, any case. Or a function that returns the fixed text.
+   */
+  corrections?: Record<string, string> | ((text: string) => string);
+  /**
+   * Repair words heard as something that sounds the same, using the app's own words: what's on
+   * screen, the registered commands and `vocabulary`. "adventure" becomes "add venture" when
+   * there's an "Add venture" button. Default true.
+   */
+  autoCorrect?: boolean;
+  /** Extra app words to listen for, e.g. product names or actions that aren't on screen yet. */
+  vocabulary?: string[];
   /** Tool names (from your server executor) that only read, so they run without a confirm. */
   readOnlyTools?: string[];
   /** Override fetch, e.g. to add auth headers. */
@@ -35,10 +56,13 @@ export interface VoiceOptions {
   /** Where to look for controls. Default the whole document. */
   root?: ParentNode;
   /**
-   * Check or trim what goes to the server's planner, in the browser. Return a changed request,
-   * or false to skip the model plan. The page reader already clips names and values.
+   * Check or trim what goes to the server's planner, in the browser. It gets the request and the
+   * page snapshot, where every control's name, section, hint and value is whole (the request's
+   * controls text clips them), plus its element. Names include text from aria-labelledby and
+   * aria-describedby targets outside the control. Return a changed request, a message to refuse
+   * with (said to the user), or false for a default refusal.
    */
-  beforePlan?: (request: ModelPlanRequest) => ModelPlanRequest | false | void | Promise<ModelPlanRequest | false | void>;
+  beforePlan?: BeforePlan;
   /**
    * What the button does. "handsfree" (default): press to turn voice on, and it listens until
    * you turn it off, ending each turn when you go quiet. "push": hold it while you talk.
@@ -132,6 +156,20 @@ const NO = /\b(?:no|nope|nah|cancel|don t|do not|dont|stop|never mind|nevermind|
 const STOP = /^(?:stop|cancel|quiet|be quiet|shut up|enough|never mind|nevermind|stop talking|pause)$/;
 const MIC_OFF = /^(?:stop listening|turn off (?:the )?(?:mic|microphone|voice)|mic off|goodbye|bye|that s all|thats all|close voice)$/;
 
+const DECLINED = "OK, I didn't do that.";
+
+/** The app's own fixes for words the speech model mishears. */
+function applyCorrections(text: string, corrections: VoiceOptions["corrections"]): string {
+  if (!corrections || !text) return text;
+  if (typeof corrections === "function") return corrections(text) || text;
+  let out = text;
+  for (const [from, to] of Object.entries(corrections).sort((a, b) => b[0].length - a[0].length)) {
+    const esc = from.replace(/[.*+?^${}()|[\]\\]/g, (ch) => `\\${ch}`);
+    out = out.replace(new RegExp(`\\b${esc}\\b`, "gi"), to);
+  }
+  return out;
+}
+
 type Handlers = Partial<Record<keyof VoiceEvents, Set<Listener<never>>>>;
 
 export class VoiceController {
@@ -148,6 +186,8 @@ export class VoiceController {
   private startGen = 0;
   private gatewayOk: boolean | undefined;
   private held = false;
+  private chimes = new Chimes();
+  private answers: string[] = [];
   /** Hands-free listening is on: turns end on silence. Off: push-to-talk, listening only while held. */
   private handsfree: boolean;
   private talkKey?: Hotkey;
@@ -426,6 +466,7 @@ export class VoiceController {
     ui?.show();
     this.voice ??= this.makeVoice(this.options.speech === "gateway" || (this.options.speech === "auto" && this.gatewayOk !== false));
     this.voice?.unlock();
+    if (this.options.feedback === "sounds" || this.options.feedback === "both") this.chimes.unlock();
     if (this.options.speech === "none") {
       ui?.focusInput();
       return;
@@ -507,6 +548,38 @@ export class VoiceController {
     } else this.setState("idle");
   }
 
+  /** The app's own words: what's on screen, its commands, and any extra vocabulary it gave. */
+  private vocabulary(): string[] {
+    const words: string[] = [...(this.options.vocabulary ?? [])];
+    for (const c of this.commands) {
+      if (c.label) words.push(c.label);
+      for (const p of c.phrases) words.push(p.replace(/\{[^}]*\}/g, " ").replace(/[()[\]|]/g, " "));
+    }
+    if (this.options.agent !== false && typeof document !== "undefined") {
+      try {
+        for (const c of snapshot({ root: this.options.root, allow: this.options.agent?.allow, deny: this.options.agent?.deny }).controls) {
+          words.push(c.name);
+          if (c.section) words.push(c.section);
+        }
+      } catch {
+        /* no page */
+      }
+    }
+    return words;
+  }
+
+  private get sounds(): boolean {
+    return this.options.feedback === "sounds" || this.options.feedback === "both";
+  }
+
+  /** Speak without replacing the panel's message. */
+  private async speakOnly(text: string): Promise<void> {
+    if (!text || !this.voice) return;
+    this.setState("speaking");
+    this.earSpeaking();
+    await this.voice.speak(text).catch(() => false);
+  }
+
   private async say(text: string): Promise<void> {
     this.overlay?.setMessage(text);
     if (!text || !this.voice) return;
@@ -518,6 +591,7 @@ export class VoiceController {
   }
 
   private fail(message: string, code: string): void {
+    if (this.sounds) this.chimes.play("fail");
     this.overlay?.setMessage(message, true);
     this.emit("error", { message, code });
   }
@@ -562,7 +636,8 @@ export class VoiceController {
 
   /** Something the user said or typed. */
   async handleText(raw: string): Promise<void> {
-    const text = raw.trim();
+    let text = applyCorrections(raw.trim(), this.options.corrections);
+    if (this.options.autoCorrect !== false) text = fixMishears(text, this.vocabulary());
     if (!text) return;
     this.overlay?.setHeard(text);
     this.emit("heard", text);
@@ -622,7 +697,8 @@ export class VoiceController {
     if (!plan.steps.length) {
       const msg = serverSays ?? (plan.unresolved?.length ? `Sorry, I couldn't find how to "${plan.unresolved[0]}" on this page.` : "Sorry, I didn't get that.");
       this.fail(msg, "no_plan");
-      await this.say(msg);
+      if (this.sounds && this.options.feedback === "sounds") this.overlay?.setMessage(msg, true);
+      else await this.say(msg);
       if (token === this.runToken) this.listenAgain();
       return msg;
     }
@@ -630,6 +706,8 @@ export class VoiceController {
     const done: string[] = [];
     const ctx: ResolveContext = {};
     let stopped: string | undefined;
+    let failedStep = false;
+    this.answers = [];
     this.setState("acting");
     const steps = plan.steps.slice(0, agent?.maxSteps ?? 8);
     for (let i = 0; i < steps.length; i++) {
@@ -638,12 +716,13 @@ export class VoiceController {
       try {
         const desc = await this.runStep(step, i, ctx, snapOpts, agent, live);
         if (desc === null) {
-          stopped = "OK, I didn't do that.";
+          stopped = DECLINED;
           break;
         }
         if (desc) done.push(desc);
       } catch (e) {
         stopped = e instanceof StepError ? e.message : e instanceof Error ? e.message : "Something went wrong.";
+        failedStep = true;
         this.fail(stopped, e instanceof StepError ? e.code : "step_failed");
         break;
       }
@@ -657,7 +736,15 @@ export class VoiceController {
     if (plan.unresolved?.length && !stopped) stopped = `I couldn't work out "${plan.unresolved[0]}".`;
     const said = readBack(done, stopped, plan.say);
     this.emit("done", { said, steps });
-    await this.say(said);
+    if (this.sounds) {
+      if (!stopped) this.chimes.play("ok");
+      else if (!failedStep && stopped !== DECLINED) this.chimes.play("fail"); // a failed step already played it
+    }
+    if (this.options.feedback === "sounds") {
+      this.overlay?.setMessage(said, !!stopped && stopped !== DECLINED);
+      const answer = [...this.answers, plan.say].filter(Boolean).join(" ");
+      if (answer) await this.speakOnly(answer);
+    } else await this.say(said);
     if (token === this.runToken) this.listenAgain();
     return said;
   }
@@ -677,6 +764,7 @@ export class VoiceController {
       if (!live()) return "";
       let spoken = "";
       await command.run({ slots: (step.args as Record<string, string>) ?? {}, utterance: "", say: (t) => (spoken = t) });
+      if (spoken) this.answers.push(spoken); // something the user asked to hear
       return spoken || `done: ${label}`;
     }
     if (step.action === "tool") {
@@ -688,6 +776,7 @@ export class VoiceController {
       const res = await this.fetcher()(`${this.options.endpoint}/tool`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: step.name, args: step.args ?? {}, confirmed: !readOnly, meta: step.meta }) });
       const data = (await res.json().catch(() => ({}))) as { say?: string; error?: string };
       if (!res.ok) throw new StepError(data.error ?? `${step.name} didn't work.`, "tool_failed");
+      if (readOnly && data.say) this.answers.push(data.say); // an answer, e.g. what's due
       return data.say ?? `done: ${step.name}`;
     }
 
@@ -728,6 +817,7 @@ export class VoiceController {
       window.removeEventListener("blur", this.blurHandler);
     }
     this.handlers = {};
+    this.chimes.close();
   }
 }
 

@@ -173,11 +173,11 @@ function hotkeyDown(h: ReturnType<typeof splitHotkey>, e: KeyboardEvent): boolea
   return keyOk && e.altKey === h.alt && e.ctrlKey === h.ctrl && e.shiftKey === h.shift && e.metaKey === h.meta;
 }
 
-export interface VoiceButtonProps extends VoiceOptions, Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "children"> {
+export interface VoiceButtonProps extends VoiceOptions, Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "children" | "autoCorrect"> {
   children?: ReactNode | ((v: UseVoice) => ReactNode);
 }
 
-const OPTION_KEYS = ["speech", "endpoint", "lang", "commands", "agent", "planner", "ui", "uiPosition", "speakBack", "readOnlyTools", "fetch", "root", "mode", "hotkey", "talkKey", "toggleKey", "audioUpload"] as const;
+const OPTION_KEYS = ["speech", "endpoint", "lang", "commands", "agent", "planner", "ui", "uiPosition", "speakBack", "readOnlyTools", "fetch", "root", "mode", "hotkey", "talkKey", "toggleKey", "audioUpload", "feedback", "corrections", "autoCorrect", "vocabulary", "beforePlan"] as const;
 
 /** One button: press to talk, press again to stop. With mode="push", hold it while you talk. Unstyled apart from what you pass in. */
 export function VoiceButton(props: VoiceButtonProps) {

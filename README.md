@@ -41,6 +41,8 @@ Works in plain HTML, Vue, Svelte, Angular, Tauri and Rust/WASM frontends (Leptos
 - **Any AI provider.** Model id strings go through Vercel AI Gateway. Or pass any AI SDK provider model, e.g. OpenRouter for planning: `voiceRoutes({ models: { plan: createOpenRouter()("anthropic/claude-haiku-5.5") } })`. Speech needs a provider with speech models (Gateway, OpenAI, ElevenLabs and others).
 - **Hands-free.** End-of-turn detection from the mic level and talking over a reply to interrupt it (Gateway mode), or Web Speech recognition (browser mode). A visible indicator whenever the mic is on.
 - **Falls back, or doesn't.** With `speech: "auto"`, if the Gateway speech call fails it switches to the browser's speech for the rest of the session. `speech: "gateway"` never uses the browser's speech.
+- **Hears your app's words.** If the speech model hears "add venture" as "adventure", it's fixed before anything runs, using the words on screen and in your commands. Words your app really uses are left alone. Add more with `vocabulary`, or fix specific ones with `corrections`. Turn it off with `autoCorrect: false`.
+- **Quiet mode.** `feedback: "sounds"` plays a ding when something worked and a dull tone when it didn't, with no running commentary. Answers you asked for (like "what's due") and confirm questions are still spoken.
 - **Plays well with dialogs.** Clicking or typing in the voice panel doesn't close an open Radix, shadcn or similar dialog. Move the panel with `uiPosition: "bottom-left"`.
 
 ## Server hooks
@@ -51,12 +53,14 @@ Works in plain HTML, Vue, Svelte, Angular, Tauri and Rust/WASM frontends (Leptos
 |---|---|
 | `auth(request)` | Return false to refuse. Production refuses everything without it |
 | `beforeSend(text, kind)` | Check everything before it goes to a model: `plan` (what was said), `page` (title, path and controls), `commands` and `speak` (the whole text, before it's cut to length). Return a string to refuse |
-| `reserve(kind, request)` | Reserve usage first. Return `{ record, fail }` to hear how it went, or `{ status, error }` to refuse |
+| `reserve(kind, request)` | Reserve usage first. Return `{ record, fail }` to hear how it went, or `{ status, error }` to refuse. All the `/speak` calls for one spoken reply share an `x-voice-reply` header (with `x-voice-chunk: 0/3` and so on), so you can reserve once per reply |
 | `tools` | `{ listTools, prepare?, callTool }`. `prepare` runs before the user is asked: resolve names to exact records, and return the exact question plus any `meta` (e.g. a signed proposal) that comes back to `callTool`. `ToolInfo.label` gives a friendly name |
 | `planSettings` | Extra settings for the planning call, e.g. `{ temperature: 0 }` |
 | `VoiceRefusal` | Throw `new VoiceRefusal(message, status)` from any hook to answer with your own message |
 
-In the browser, `beforePlan(request)` can trim what goes to the planner, or return false to skip it.
+In the browser, `beforePlan(request, page)` runs before anything goes to the planner. `page.controls` has every control's name, section, hint and value at full length, plus its element. Only the `controls` text in the request is clipped (80 characters for names and values, 60 for sections). Return a changed request, a message to refuse with (it's said to the user), or false.
+
+Names are worked out like a screen reader does. They include the text of `aria-labelledby` and `aria-describedby` targets, which can sit anywhere on the page, outside the control. So a check for secrets has to look at the resolved names in `page.controls`, not just the control's own text.
 
 ## Imports (one package)
 

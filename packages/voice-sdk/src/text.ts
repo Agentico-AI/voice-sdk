@@ -132,3 +132,80 @@ export function listJoin(items: string[]): string {
   if (items.length <= 1) return items.join("");
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
+
+/**
+ * A rough sound-alike key: letters and digits only, no spaces, common spellings of one sound
+ * folded together, and doubled letters collapsed. "add venture" and "adventure" share a key.
+ */
+export function soundKey(text: string): string {
+  return normalise(text)
+    .replace(/[^a-z0-9]/g, "")
+    .replace(/ph/g, "f")
+    .replace(/ck|q/g, "k")
+    .replace(/c(?=[aou])/g, "k")
+    .replace(/z/g, "s")
+    .replace(/(.)\1+/g, "$1");
+}
+
+function editDistance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+      best = Math.min(best, cur[j]!);
+    }
+    if (best > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/**
+ * Repairs words the speech model heard as something that sounds the same, using the app's own
+ * vocabulary: what's on screen and its commands. "adventure" becomes "add venture" when the page
+ * has an "Add venture" button. A run of one to three heard words is replaced when it sounds like
+ * a vocabulary phrase it doesn't already match, as long as the heard words aren't themselves app
+ * words (so a venture really called "Adventure Co" is left alone).
+ */
+export function fixMishears(text: string, vocabulary: string[]): string {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (!words.length || !vocabulary.length) return text;
+  const known = new Set<string>();
+  const byKey = new Map<string, string>();
+  for (const raw of vocabulary) {
+    const phrase = normalise(raw);
+    if (!phrase) continue;
+    for (const w of phrase.split(" ")) known.add(w);
+    const n = phrase.split(" ").length;
+    if (n > 4) continue;
+    const key = soundKey(phrase);
+    if (key.length >= 5 && !byKey.has(key)) byKey.set(key, phrase);
+  }
+  const keys = [...byKey.keys()];
+  const out: string[] = [];
+  for (let i = 0; i < words.length; ) {
+    let replaced = false;
+    for (let size = Math.min(3, words.length - i); size >= 1; size--) {
+      const run = words.slice(i, i + size);
+      const heard = normalise(run.join(" "));
+      if (!heard) continue;
+      const heardWords = heard.split(" ");
+      if (heardWords.every((w) => known.has(w))) continue; // already the app's own words
+      const key = soundKey(heard);
+      if (key.length < 5) continue;
+      let match = byKey.get(key);
+      if (!match && key.length >= 8) match = byKey.get(keys.find((k) => k.length >= 8 && editDistance(k, key, 1) <= 1) ?? "");
+      if (!match || match === heard || match.split(" ").length === heardWords.length) continue; // only fix split or merged words
+      const trail = run[run.length - 1]!.match(/[.,!?;:]+$/)?.[0] ?? "";
+      out.push(match + trail);
+      i += size;
+      replaced = true;
+      break;
+    }
+    if (!replaced) out.push(words[i++]!);
+  }
+  return out.join(" ");
+}
