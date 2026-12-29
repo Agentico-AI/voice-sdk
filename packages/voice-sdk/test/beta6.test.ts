@@ -240,3 +240,19 @@ describe("useEnv", () => {
     }
   });
 });
+
+describe("quiet mode really is quiet", () => {
+  it("doesn't read out the model's summary, only answers the user asked for", async () => {
+    document.body.innerHTML = `<nav aria-label="Primary"><a href="#brand">Brand</a></nav>`;
+    const fetchImpl = (async (url: string) =>
+      String(url).endsWith("/plan") ? Response.json({ steps: [{ action: "click", id: 0 }], say: "Opening the brand page." }) : Response.json({ speech: true, plan: true })) as unknown as typeof fetch;
+    nav = createVoice({ speech: "gateway", speakBack: false, ui: false, planner: "model", feedback: "sounds", fetch: fetchImpl, agent: { settleMs: 1 } });
+    const played: string[] = [];
+    (nav as unknown as { chimes: { play(k: string): void } }).chimes.play = (k: string) => void played.push(k);
+    const spoken: string[] = [];
+    (nav as unknown as { voice: unknown }).voice = fakeVoice(spoken);
+    await nav.run("can you open the brand");
+    expect(played).toEqual(["ok"]);
+    expect(spoken).toEqual([]);
+  });
+});
