@@ -1,5 +1,11 @@
 # @agentico-ai/voice-sdk
 
+## 0.1.0-beta.13
+
+### Patch Changes
+
+- [#33](https://github.com/Agentico-AI/voice-sdk/pull/33) [`accffd3`](https://github.com/Agentico-AI/voice-sdk/commit/accffd398591e0ef53d2372ca58560902b712ea9) Thanks [@roblineker](https://github.com/roblineker)! - `typing: false` hides the voice panel's text box and Go button, for voice-only apps.
+
 ## 0.1.0-beta.12
 
 ### Patch Changes
