@@ -166,3 +166,22 @@ describe("from the Dispatch Eve trial", () => {
     expect(document.querySelector("voice-overlay")!.shadowRoot!.querySelector("input")!.placeholder).toBe("Or type: go to approvals");
   });
 });
+
+describe("a dropdown that swaps its trigger on first open", () => {
+  it("follows the new trigger and picks the option", async () => {
+    document.body.innerHTML = `<div id="wrap"><span id="lbl">Type</span><button type="button" role="combobox" aria-labelledby="lbl" aria-expanded="false" data-testid="entity-type">Sole trader</button></div>`;
+    const stand = document.querySelector<HTMLButtonElement>("[role=combobox]")!;
+    stand.addEventListener("click", () => {
+      // The stand-in is replaced by the real trigger, which opens straight away.
+      const wrap = document.getElementById("wrap")!;
+      wrap.innerHTML = `<span id="lbl">Type</span><button type="button" role="combobox" aria-labelledby="lbl" aria-controls="lst" aria-expanded="true" data-testid="entity-type">Sole trader</button>`;
+      document.body.insertAdjacentHTML("beforeend", `<div role="listbox" id="lst"><div role="option">Sole trader</div><div role="option">Company</div></div>`);
+      const real = wrap.querySelector<HTMLButtonElement>("[role=combobox]")!;
+      real.focus();
+      document.querySelectorAll("#lst [role=option]").forEach((o) => o.addEventListener("click", () => ((real.textContent = o.textContent), document.getElementById("lst")!.remove())));
+    });
+    const c = snapshot().controls.find((x) => x.name === "Type")!;
+    expect(await perform({ action: "set", id: c.id, value: "company" }, c)).toBe("chose Company in Type");
+    expect(document.querySelector("[role=combobox]")!.textContent).toBe("Company");
+  });
+});
