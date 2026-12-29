@@ -55,6 +55,8 @@ export interface Snapshot {
   title: string;
   /** Compact text for a model: one line per control, no page text, no sensitive values. */
   text: string;
+  /** The open modal dialog or sheet the snapshot was limited to, by name. */
+  dialog?: string;
 }
 
 export type StepAction = "click" | "type" | "set" | "scroll" | "check" | "uncheck" | "navigate" | "command" | "tool" | "say";

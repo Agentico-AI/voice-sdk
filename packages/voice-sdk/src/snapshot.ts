@@ -14,6 +14,29 @@ export interface SnapshotOptions {
   root?: ParentNode;
   allow?: string[];
   deny?: string[];
+  /** When a modal dialog or sheet is open, read only the topmost one. Default true. */
+  modalScope?: boolean;
+}
+
+const DIALOGS = "dialog[open],[role=dialog],[role=alertdialog]";
+
+function isModal(el: Element): boolean {
+  if (el.closest("voice-overlay,[data-voice-ui]")) return false;
+  if (el.getAttribute("aria-modal") === "true") return true;
+  try {
+    if (el.matches(":modal")) return true;
+  } catch {
+    /* :modal isn't supported here */
+  }
+  // Radix and similar libraries hide everything else with aria-hidden instead of setting aria-modal.
+  const body = el.ownerDocument.body;
+  return !!body && Array.from(body.children).some((c) => c.getAttribute("aria-hidden") === "true" && !c.contains(el));
+}
+
+/** The topmost open modal dialog or sheet, if there is one. */
+export function topModal(root: ParentNode, layout: boolean): Element | undefined {
+  const open = Array.from(root.querySelectorAll(DIALOGS)).filter((d) => isModal(d) && !isHidden(d, layout));
+  return open[open.length - 1]; // portals append, so the last one opened sits on top
 }
 
 const ROLE_ALIASES: Record<string, ControlRole> = {
@@ -216,6 +239,12 @@ function isHidden(el: Element, layout: boolean): boolean {
   if (layout) {
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) return true;
+    // Screen-reader-only text and controls parked off the page can't be seen, so they aren't there.
+    if (r.width <= 1 && r.height <= 1) return true;
+    const view = el.ownerDocument.defaultView;
+    const sx = view?.scrollX ?? 0;
+    const sy = view?.scrollY ?? 0;
+    if (r.right + sx <= 0 || r.bottom + sy <= 0) return true;
   }
   return false;
 }
@@ -291,10 +320,13 @@ function matchesAny(el: Element, selectors: string[] | undefined): boolean {
 
 export function snapshot(options: SnapshotOptions = {}): Snapshot {
   const doc = typeof document !== "undefined" ? document : undefined;
-  const root = options.root ?? doc;
+  let root: ParentNode | undefined = options.root ?? doc;
   if (!root || !doc) return { controls: [], url: "", title: "", text: "" };
   const ownerDoc = (root as Node).ownerDocument ?? (root as Document);
   const layout = hasLayout(ownerDoc);
+  // Only what's in front of the user: an open modal blocks the page behind it.
+  const modal = options.modalScope === false ? undefined : topModal(root, layout);
+  if (modal) root = modal;
   const view = ownerDoc.defaultView;
   const vh = view?.innerHeight ?? 0;
   const vw = view?.innerWidth ?? 0;
@@ -377,7 +409,15 @@ export function snapshot(options: SnapshotOptions = {}): Snapshot {
     controls.push(c);
   }
 
-  return { controls, url: view?.location?.href ?? "", title: ownerDoc.title, text: describe(controls) };
+  const dialog = modal ? accessibleName(modal) || "dialog" : undefined;
+  const text = describe(controls);
+  return {
+    controls,
+    url: view?.location?.href ?? "",
+    title: ownerDoc.title,
+    text: dialog ? `Open dialog "${dialog.slice(0, 80)}". Only its controls can be used.\n${text}` : text,
+    dialog,
+  };
 }
 
 /**
