@@ -265,3 +265,13 @@ describe("splitting replies for speech", () => {
     expect(splitForSpeech("No full stop at the end")).toEqual(["No full stop at the end"]);
   });
 });
+
+describe("typing: false", () => {
+  it("drops the panel's text box and Go button", () => {
+    nav = createVoice({ speech: "none", typing: false });
+    nav.openPanel();
+    const root = document.querySelector("voice-overlay")!.shadowRoot!;
+    expect(root.querySelector("form")).toBeNull();
+    expect(root.querySelector("input")).toBeNull();
+  });
+});

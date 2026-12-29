@@ -70,6 +70,8 @@ export interface VoiceOptions {
   beforeStep?: (step: Step, control: Control | undefined) => boolean | string | void | Promise<boolean | string | void>;
   /** Opens a page a tool asked for. Default: location.assign. Pass your router's push for client-side navigation. */
   navigate?: (path: string) => void;
+  /** Show the panel's text box and Go button for typed commands. Default true. */
+  typing?: boolean;
   /** The voice panel's typing hint. Default "Or type: open brand". */
   placeholder?: string;
   /**
@@ -403,7 +405,7 @@ export class VoiceController {
       onConfirm: () => this.confirm(),
       onCancel: () => this.cancel(),
       onClose: () => this.stop(),
-    }, document, this.options.uiPosition, this.options.placeholder));
+    }, document, this.options.uiPosition, this.options.placeholder, this.options.typing !== false));
   }
 
   /** Open the panel for typing, without the mic. */
