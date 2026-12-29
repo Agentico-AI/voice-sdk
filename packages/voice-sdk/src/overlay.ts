@@ -10,10 +10,12 @@ import type { VoiceState } from "./types";
 
 const CSS = `
 :host { all: initial; }
-.panel { position: fixed; right: 16px; bottom: 16px; z-index: 2147483646; width: min(360px, calc(100vw - 32px));
+.panel { position: fixed; right: var(--voice-offset-x, 16px); bottom: var(--voice-offset-y, 16px); pointer-events: auto; z-index: 2147483646; width: min(360px, calc(100vw - 32px));
   font: 14px/1.4 var(--voice-font, system-ui, sans-serif); color: var(--voice-fg, #f4f4f2);
   background: var(--voice-bg, #121a1c); border: 1px solid var(--voice-border, #2c3a3d); border-radius: var(--voice-radius, 14px);
   box-shadow: 0 10px 40px rgba(0,0,0,.35); padding: 12px; display: grid; gap: 8px; }
+.panel[data-pos$="left"] { right: auto; left: var(--voice-offset-x, 16px); }
+.panel[data-pos^="top"] { bottom: auto; top: var(--voice-offset-y, 16px); }
 .panel[hidden] { display: none; }
 .row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .pill { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
@@ -65,6 +67,8 @@ export interface OverlayHandlers {
   onClose: () => void;
 }
 
+export type OverlayPosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
+
 export class Overlay {
   readonly host: HTMLElement;
   private root: ShadowRoot;
@@ -86,9 +90,13 @@ export class Overlay {
   constructor(
     private readonly handlers: OverlayHandlers,
     doc: Document = document,
+    position: OverlayPosition = "bottom-right",
   ) {
     this.host = doc.createElement("voice-overlay");
     this.host.setAttribute("data-voice", "off");
+    // Keep the panel's clicks and focus to itself, so an open dialog in the app (Radix, shadcn,
+    // Headless UI, MUI) doesn't take a click in the voice panel as a click outside and close.
+    for (const type of ["pointerdown", "mousedown", "touchstart", "focusin"]) this.host.addEventListener(type, (e) => e.stopPropagation());
     this.root = this.host.attachShadow({ mode: "open" });
     const win = doc.defaultView as (Window & typeof globalThis) | null;
     if (win && "adoptedStyleSheets" in this.root && typeof win.CSSStyleSheet === "function" && "replaceSync" in win.CSSStyleSheet.prototype) {
@@ -107,7 +115,7 @@ export class Overlay {
       return el;
     };
 
-    this.panel = h("section", { class: "panel", role: "region", "aria-label": "Voice control", hidden: "" });
+    this.panel = h("section", { class: "panel", role: "region", "aria-label": "Voice control", "data-pos": position, hidden: "" });
     const top = h("div", { class: "row" });
     this.pill = h("span", { class: "pill" });
     this.pill.append(h("span", { class: "dot", "aria-hidden": "true" }));

@@ -2,7 +2,7 @@ import { VoiceController, type VoiceOptions } from "./controller";
 import type { Command, VoiceState, SpeechMode } from "./types";
 
 /**
- * <voice-button speech="browser" endpoint="/api/voice" agent="on" lang="en-AU" mode="push" hotkey="Alt+V"></voice-button>
+ * <voice-button speech="browser" endpoint="/api/voice" agent="on" lang="en-AU" mode="push" talk-key="V" toggle-key="Alt+V"></voice-button>
  * Works anywhere that renders DOM: plain HTML, Vue, Svelte, Angular, Tauri, Leptos, Yew, Dioxus.
  * Set `.commands` from JS to add registered commands. The instance is `.voice`.
  */
@@ -21,7 +21,7 @@ svg { width: 16px; height: 16px; }
 const MIC_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 
 export class VoiceButtonElement extends BaseElement {
-  static observedAttributes = ["speech", "endpoint", "agent", "lang", "label", "mode", "hotkey"];
+  static observedAttributes = ["speech", "endpoint", "agent", "lang", "label", "mode", "hotkey", "talk-key", "toggle-key"];
   voice?: VoiceController;
   private _commands: Command[] = [];
   private button?: HTMLButtonElement;
@@ -109,6 +109,10 @@ export class VoiceButtonElement extends BaseElement {
     if (mode === "push" || mode === "handsfree") fromAttrs.mode = mode;
     const hotkey = this.getAttribute("hotkey");
     if (hotkey) fromAttrs.hotkey = hotkey === "off" ? false : hotkey;
+    const talkKey = this.getAttribute("talk-key");
+    if (talkKey) fromAttrs.talkKey = talkKey === "off" ? false : talkKey;
+    const toggleKey = this.getAttribute("toggle-key");
+    if (toggleKey) fromAttrs.toggleKey = toggleKey === "off" ? false : toggleKey;
     const nav = new VoiceController({ ...this.options, ...fromAttrs, commands: this._commands.length ? this._commands : this.options.commands });
     this.off.push(nav.on("state", (s) => this.render(s)), nav.on("mic", () => this.render()));
     this.voice = nav;

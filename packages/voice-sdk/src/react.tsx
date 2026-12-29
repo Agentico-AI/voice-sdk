@@ -28,6 +28,8 @@ export interface UseVoice {
   cancel: () => void;
   /** Open the panel for typing, no mic. */
   openPanel: () => Promise<void>;
+  /** Turn hands-free listening on or off. */
+  toggleHandsfree: () => Promise<void>;
   /** Push-to-talk: call on key or pointer down, and pushEnd on up. */
   pushStart: () => Promise<void>;
   pushEnd: () => void;
@@ -74,19 +76,22 @@ export function useVoice(options: VoiceOptions = {}): UseVoice {
     if (commands) navRef.current?.setCommands(commands);
   }, [commands]);
 
-  // Until the core has loaded, a small listener here catches the hotkey; after that the core handles it.
-  const hotkey = options.hotkey === undefined ? "Alt+V" : options.hotkey;
-  const push = options.mode === "push";
+  // Until the core has loaded, a small listener here catches the keys; after that the core handles them.
+  const { talkKey, toggleKey } = keysFor(options);
   useEffect(() => {
-    if (!hotkey || typeof window === "undefined") return;
-    const h = splitHotkey(hotkey);
+    if ((!talkKey && !toggleKey) || typeof window === "undefined") return;
+    const talk = talkKey ? splitHotkey(talkKey) : undefined;
+    const toggle = toggleKey ? splitHotkey(toggleKey) : undefined;
     let released = false;
     const down = (e: KeyboardEvent) => {
-      if (navRef.current || e.repeat || !hotkeyDown(h, e)) return;
+      if (navRef.current || e.repeat) return;
+      const isToggle = !!toggle && hotkeyDown(toggle, e) && !(plain(toggle) && typing(e));
+      const isTalk = !isToggle && !!talk && hotkeyDown(talk, e) && !(plain(talk) && typing(e));
+      if (!isToggle && !isTalk) return;
       e.preventDefault();
       released = false;
       void load().then(async (nav) => {
-        if (!push) return nav.toggle();
+        if (isToggle) return nav.toggleHandsfree();
         await nav.pushStart();
         if (released) nav.pushEnd();
       });
@@ -100,7 +105,7 @@ export function useVoice(options: VoiceOptions = {}): UseVoice {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [hotkey, push, load]);
+  }, [talkKey, toggleKey, load]);
 
   useEffect(
     () => () => {
@@ -123,9 +128,29 @@ export function useVoice(options: VoiceOptions = {}): UseVoice {
   const cancel = useCallback(() => navRef.current?.cancel(), []);
   const openPanel = useCallback(async () => (await load()).openPanel(), [load]);
   const pushStart = useCallback(async () => (await load()).pushStart(), [load]);
+  const toggleHandsfree = useCallback(async () => (await load()).toggleHandsfree(), [load]);
   const pushEnd = useCallback(() => navRef.current?.pushEnd(), []);
 
-  return { state, listening, heard, said, error, question, start, stop, toggle, run, confirm, cancel, openPanel, pushStart, pushEnd, instance: () => navRef.current };
+  return { state, listening, heard, said, error, question, start, stop, toggle, run, confirm, cancel, openPanel, toggleHandsfree, pushStart, pushEnd, instance: () => navRef.current };
+}
+
+/** The same defaults as the core: hold V to talk, Alt+V for hands-free. */
+function keysFor(o: VoiceOptions): { talkKey?: string; toggleKey?: string } {
+  const legacy = o.hotkey;
+  const talk = o.talkKey !== undefined ? o.talkKey : legacy !== undefined && o.mode === "push" ? legacy : "V";
+  const toggle = o.toggleKey !== undefined ? o.toggleKey : legacy !== undefined && o.mode !== "push" ? legacy : "Alt+V";
+  return { talkKey: talk || undefined, toggleKey: toggle && toggle !== talk ? toggle : undefined };
+}
+
+const plain = (h: ReturnType<typeof splitHotkey>) => !h.alt && !h.ctrl && !h.meta;
+
+function typing(e: KeyboardEvent): boolean {
+  const el = (e.composedPath?.()[0] ?? e.target) as HTMLElement | null;
+  if (!el || typeof el.tagName !== "string") return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName.toLowerCase();
+  if (tag === "textarea" || tag === "select") return true;
+  return tag === "input" && !["button", "checkbox", "radio", "range", "submit", "reset", "color", "file", "image"].includes((el as HTMLInputElement).type);
 }
 
 // A copy of the core's hotkey matcher, so the launcher doesn't have to load the core to hear the key.
@@ -152,7 +177,7 @@ export interface VoiceButtonProps extends VoiceOptions, Omit<ButtonHTMLAttribute
   children?: ReactNode | ((v: UseVoice) => ReactNode);
 }
 
-const OPTION_KEYS = ["speech", "endpoint", "lang", "commands", "agent", "planner", "ui", "speakBack", "readOnlyTools", "fetch", "root", "mode", "hotkey"] as const;
+const OPTION_KEYS = ["speech", "endpoint", "lang", "commands", "agent", "planner", "ui", "uiPosition", "speakBack", "readOnlyTools", "fetch", "root", "mode", "hotkey", "talkKey", "toggleKey", "audioUpload"] as const;
 
 /** One button: press to talk, press again to stop. With mode="push", hold it while you talk. Unstyled apart from what you pass in. */
 export function VoiceButton(props: VoiceButtonProps) {
@@ -163,7 +188,7 @@ export function VoiceButton(props: VoiceButtonProps) {
     else if (k !== "children") rest[k] = v;
   }
   const voice = useVoice(options);
-  const hotkey = options.hotkey === undefined ? "Alt+V" : options.hotkey || undefined;
+  const { talkKey: hotkey } = keysFor(options);
   if (options.mode === "push") {
     const end = () => voice.pushEnd();
     return (

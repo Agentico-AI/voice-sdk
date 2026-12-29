@@ -53,6 +53,17 @@ export interface ToolExecutor {
   callTool(name: string, args: Record<string, unknown>, request: Request): Promise<{ say?: string; result?: unknown }>;
 }
 
+/** Throw from a hook to refuse with your own message and status, e.g. new VoiceRefusal("You've used today's voice allowance.", 429). */
+export class VoiceRefusal extends Error {
+  constructor(
+    message: string,
+    readonly status = 403,
+  ) {
+    super(message);
+    this.name = "VoiceRefusal";
+  }
+}
+
 export type VoiceAction = "transcribe" | "speak" | "plan" | "tool";
 
 export interface VoiceRouteOptions {
@@ -201,10 +212,11 @@ function actionFrom(request: Request, params?: Record<string, unknown>): string 
 export function voiceRoutes(options: VoiceRouteOptions = {}) {
   const models: VoiceModels = { ...DEFAULT_MODELS, ...options.models };
   const env = typeof process !== "undefined" ? process.env : ({} as Record<string, string | undefined>);
-  if (env.VOICE_STT_MODEL) models.stt = env.VOICE_STT_MODEL;
-  if (env.VOICE_TTS_MODEL) models.tts = env.VOICE_TTS_MODEL;
-  if (env.VOICE_TTS_VOICE) models.voice = env.VOICE_TTS_VOICE;
-  if (env.VOICE_PLAN_MODEL) models.plan = env.VOICE_PLAN_MODEL;
+  // Env overrides only fill in models the app didn't set, so the app's own config always wins.
+  if (env.VOICE_STT_MODEL && !options.models?.stt) models.stt = env.VOICE_STT_MODEL;
+  if (env.VOICE_TTS_MODEL && !options.models?.tts) models.tts = env.VOICE_TTS_MODEL;
+  if (env.VOICE_TTS_VOICE && !options.models?.voice) models.voice = env.VOICE_TTS_VOICE;
+  if (env.VOICE_PLAN_MODEL && !options.models?.plan) models.plan = env.VOICE_PLAN_MODEL;
   const ai = { transcribe, generateSpeech, generateText, ...options.ai };
   const maxAudio = options.maxAudioBytes ?? 8 * 1024 * 1024;
   const maxSpeak = options.maxSpeakChars ?? 1200;
@@ -330,6 +342,10 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
       }
     } catch (e) {
       if (e instanceof TooLarge) return json({ error: "That's too big to send." }, 413);
+      // A hook (reserve, auth, tools, beforeSend) can refuse with its own answer by throwing a Response
+      // or a VoiceRefusal; it goes back to the browser as it is.
+      if (e instanceof Response) return e;
+      if (e instanceof VoiceRefusal) return json({ error: e.message }, e.status);
       report(`voice.${action}`, e);
       const messages: Record<string, string> = {
         transcribe: "Couldn't turn that into text just now. Try again or type it.",

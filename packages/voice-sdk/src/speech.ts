@@ -1,5 +1,6 @@
 import { cleanTranscript, speakableText, splitForSpeech } from "./text";
 import { MicListener } from "./vad";
+import { recordingToWav } from "./audio";
 
 /**
  * Ears (speech to text) and voice (text to speech). Two kinds of each:
@@ -38,6 +39,8 @@ export interface Ear {
   pause(): void;
   /** Push-to-talk: stop listening now and turn what was heard into text. */
   finish(): void;
+  /** Switch between push-to-talk (true) and hands-free end-of-turn detection (false). */
+  setManual?(manual: boolean): void;
 }
 
 export interface Voice {
@@ -191,6 +194,8 @@ export class GatewayEar implements Ear {
     private readonly handlers: EarHandlers,
     private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
     manual = false,
+    /** "wav" (default): convert to 16 kHz mono WAV before upload. "original": send what the browser recorded. */
+    private readonly format: "wav" | "original" = "wav",
   ) {
     this.mic = new MicListener(
       {
@@ -235,13 +240,21 @@ export class GatewayEar implements Ear {
     this.mic.finish();
   }
 
+  setManual(manual: boolean): void {
+    this.mic.pause();
+    this.mic.manual = manual;
+  }
+
   private async transcribe(blob: Blob): Promise<void> {
     if (this.closed) return;
     this.handlers.onTranscribing?.();
     const ctrl = new AbortController();
     this.inflight.add(ctrl);
     try {
-      const res = await this.fetchImpl(`${this.endpoint}/transcribe`, { method: "POST", headers: { "content-type": blob.type || "audio/webm" }, body: blob, signal: ctrl.signal });
+      // Some speech models only take WAV; if converting fails, send the recording as it is.
+      const audio = this.format === "wav" ? await recordingToWav(blob).catch(() => blob) : blob;
+      if (this.closed || ctrl.signal.aborted) return;
+      const res = await this.fetchImpl(`${this.endpoint}/transcribe`, { method: "POST", headers: { "content-type": audio.type || "audio/webm" }, body: audio, signal: ctrl.signal });
       const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
       if (this.closed || ctrl.signal.aborted) return; // Stop was pressed while it was transcribing
       if (res.status === 422) {

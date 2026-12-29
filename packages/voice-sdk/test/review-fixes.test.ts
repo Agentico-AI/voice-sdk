@@ -146,7 +146,7 @@ describe("lifecycle", () => {
     let release!: (r: Response) => void;
     const fetchImpl = vi.fn(() => new Promise<Response>((r) => (release = r))) as unknown as typeof fetch;
     const onText = vi.fn();
-    const ear = new GatewayEar("/api/voice", { onText, onError: vi.fn() }, fetchImpl);
+    const ear = new GatewayEar("/api/voice", { onText, onError: vi.fn() }, fetchImpl, false, "original");
     const pending = (ear as unknown as { transcribe(b: Blob): Promise<void> }).transcribe(new Blob(["x"], { type: "audio/webm" }));
     ear.close();
     release(Response.json({ text: "delete everything" }));
