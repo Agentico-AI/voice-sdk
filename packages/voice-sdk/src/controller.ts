@@ -63,6 +63,13 @@ export interface VoiceOptions {
    * with (said to the user), or false for a default refusal.
    */
   beforePlan?: BeforePlan;
+  /**
+   * Last check before each step runs, after it's been resolved to a control. Return false to skip
+   * the rest ("OK, I didn't do that."), or a message to stop with it.
+   */
+  beforeStep?: (step: Step, control: Control | undefined) => boolean | string | void | Promise<boolean | string | void>;
+  /** Opens a page a tool asked for. Default: location.assign. Pass your router's push for client-side navigation. */
+  navigate?: (path: string) => void;
   /** The voice panel's typing hint. Default "Or type: open brand". */
   placeholder?: string;
   /**
@@ -822,8 +829,22 @@ export class VoiceController {
   }
 
   /** Returns a description, "" for nothing to say, or null when the user said no. */
+  /** The app's veto. Returns null to decline quietly; throws to stop with the app's message. */
+  private async vetted(step: Step, control: Control | undefined): Promise<boolean> {
+    if (!this.options.beforeStep) return true;
+    let out: boolean | string | void;
+    try {
+      out = await this.options.beforeStep(step, control);
+    } catch {
+      out = false;
+    }
+    if (typeof out === "string") throw new StepError(out, "vetoed");
+    return out !== false;
+  }
+
   private async runStep(step: Step, index: number, ctx: ResolveContext, snapOpts: Parameters<typeof snapshot>[0], agent: AgentOptions | undefined, live: () => boolean): Promise<string | null> {
     if (step.action === "say") return step.value ?? "";
+    if ((step.action === "command" || step.action === "tool") && !(await this.vetted(step, undefined))) return null;
     if (step.action === "command") {
       const command = this.commands.find((c) => c.id === step.name);
       if (!command) throw new StepError(`There's no "${step.name}" command.`, "no_command");
@@ -846,8 +867,13 @@ export class VoiceController {
       if (!readOnly && !(await this.ask(question, step))) return null;
       if (!live()) return "";
       const res = await this.fetcher()(`${this.options.endpoint}/tool`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: step.name, args: step.args ?? {}, confirmed: !readOnly, meta: step.meta }) });
-      const data = (await res.json().catch(() => ({}))) as { say?: string; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { say?: string; error?: string; open?: string };
       if (!res.ok) throw new StepError(data.error ?? `${step.name} didn't work.`, "tool_failed");
+      if (typeof data.open === "string" && /^\/(?![\/\\])/.test(data.open) && live()) {
+        if (this.options.navigate) this.options.navigate(data.open);
+        else if (typeof location !== "undefined") location.assign(data.open);
+        if (!data.say) return `opened ${data.open}`;
+      }
       if (readOnly && data.say) this.answers.push(data.say); // an answer, e.g. what's due
       return data.say ?? `done: ${step.name}`;
     }
@@ -861,6 +887,7 @@ export class VoiceController {
     if (control && agent?.requireMention !== false && this.utterance && changesChoice(step, control) && !mentioned(this.utterance, control, step.value)) {
       throw new StepError(`You didn't mention ${control.label}, so I left it alone.`, "not_mentioned");
     }
+    if (!(await this.vetted(step, control))) return null;
     this.overlay?.highlight(control?.el);
     this.emit("step", { step, control, index });
     const risk = assess(step, control, { trust: agent?.trust, riskWords: agent?.riskWords });

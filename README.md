@@ -63,7 +63,7 @@ Works in plain HTML, Vue, Svelte, Angular, Tauri and Rust/WASM frontends (Leptos
 
 **Reserving once per reply.** A spoken reply is split into chunks, each its own `/speak` call with the same `info.reply` id. The id and chunk numbers come from the browser, so they're claims, not proof. To reserve once per reply safely: keep a short-lived record per user and reply id. On the first chunk you see for an id (whatever its number), reserve enough for `info.chunks` chunks at your maximum chunk length. Count each chunk's `info.size` against it, and refuse when it runs out, the id has expired (a minute is plenty), or the id belongs to another user. Never skip reserving just because a chunk says it isn't the first.
 
-In the browser, `beforePlan(request, page)` runs before anything goes to the planner. `page.controls` has every control's name, section, hint and value at full length, plus its element. Only the `controls` text in the request is clipped (80 characters for names and values, 60 for sections). Return a changed request, a message to refuse with (it's said to the user), or false. `beforeSpeak(text)` gets the whole reply, and every confirm question, before it's split up and spoken: return a new text, false to stay quiet (the panel shows "That wasn't read out."), or `{ say, show }` to choose what's spoken and what the panel shows.
+In the browser, `beforePlan(request, page)` runs before anything goes to the planner. `page.controls` has every control's name, section, hint and value at full length, plus its element. Only the `controls` text in the request is clipped (80 characters for names and values, 60 for sections). Return a changed request, a message to refuse with (it's said to the user), or false. `beforeStep(step, control)` is the last check before each step runs: return false to skip the rest, or a message to stop with it. A tool's `callTool` can return `open: "/some/path"` to take the user to a page on the same site (pass `navigate` to use your router). In React, `useVoice({ onReady })` hands you the controller before anything happens. `beforeSpeak(text)` gets the whole reply, and every confirm question, before it's split up and spoken: return a new text, false to stay quiet (the panel shows "That wasn't read out."), or `{ say, show }` to choose what's spoken and what the panel shows.
 
 Names are worked out like a screen reader does. They include the text of `aria-labelledby` and `aria-describedby` targets, which can sit anywhere on the page, outside the control. So a check for secrets has to look at the resolved names in `page.controls`, not just the control's own text.
 
@@ -74,6 +74,8 @@ Names are worked out like a screen reader does. They include the text of `aria-l
 | `@agentico-ai/voice-sdk` | Framework-free core, `<voice-button>`, script-tag bundle |
 | `@agentico-ai/voice-sdk/react` | `useVoice()` and `<VoiceButton>`, lazy-loads the core on first press |
 | `@agentico-ai/voice-sdk/next` | `voiceRoutes()`: transcribe, speak, plan and tools via the AI SDK and AI Gateway. Plain Fetch handlers, so Hono, SvelteKit and Remix work too |
+
+ESM and CommonJS builds are both included, so `require()` and loaders like tsx work too.
 
 ## Browser support
 

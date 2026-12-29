@@ -60,7 +60,8 @@ export interface ToolExecutor {
    */
   prepare?(name: string, args: Record<string, unknown>, request: Request): ToolPrepared | VoiceRefusal | Promise<ToolPrepared | VoiceRefusal>;
   /** meta is whatever prepare returned. Treat it as untrusted input: verify a signature, don't trust it as-is. */
-  callTool(name: string, args: Record<string, unknown>, request: Request, extra?: { meta?: unknown }): Promise<{ say?: string; result?: unknown }>;
+  /** Return open (a same-site path such as "/admin/clients/42") to take the user there. */
+  callTool(name: string, args: Record<string, unknown>, request: Request, extra?: { meta?: unknown }): Promise<{ say?: string; result?: unknown; open?: string }>;
 }
 
 export interface ToolPrepared {
@@ -450,7 +451,9 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     const checked = checkArgs(body.data.args, tool.inputSchema);
     if ("error" in checked) return json({ error: checked.error }, 400);
     const out = await options.tools.callTool(tool.name, checked.args, request, { meta: body.data.meta });
-    return json({ say: out.say, result: out.result });
+    // Only a same-site path: never a full URL, a protocol-relative one or a script.
+    const open = typeof out.open === "string" && /^\/(?![\/\\])[^\s]*$/.test(out.open) ? out.open : undefined;
+    return json({ say: out.say, result: out.result, open });
   }
 
   async function POST(request: Request, context?: { params?: Promise<Record<string, unknown>> | Record<string, unknown> }): Promise<Response> {

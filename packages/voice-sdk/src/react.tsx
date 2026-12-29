@@ -36,7 +36,7 @@ export interface UseVoice {
   instance: () => VoiceController | undefined;
 }
 
-export function useVoice(options: VoiceOptions = {}): UseVoice {
+export function useVoice(options: VoiceOptions & { onReady?: (voice: VoiceController) => void } = {}): UseVoice {
   const optsRef = useRef(options);
   optsRef.current = options;
   const navRef = useRef<VoiceController | undefined>(undefined);
@@ -65,6 +65,7 @@ export function useVoice(options: VoiceOptions = {}): UseVoice {
       nav.on("error", ({ message }) => setError(message));
       nav.on("confirm", ({ question }) => setQuestion(question));
       navRef.current = nav;
+      optsRef.current.onReady?.(nav); // before any state change, so listeners miss nothing
       return nav;
     });
     return loading.current;
@@ -177,7 +178,7 @@ export interface VoiceButtonProps extends VoiceOptions, Omit<ButtonHTMLAttribute
   children?: ReactNode | ((v: UseVoice) => ReactNode);
 }
 
-const OPTION_KEYS = ["speech", "endpoint", "lang", "commands", "agent", "planner", "ui", "uiPosition", "speakBack", "readOnlyTools", "fetch", "root", "mode", "hotkey", "talkKey", "toggleKey", "audioUpload", "feedback", "corrections", "autoCorrect", "vocabulary", "beforePlan", "tools", "beforeSpeak", "placeholder"] as const;
+const OPTION_KEYS = ["speech", "endpoint", "lang", "commands", "agent", "planner", "ui", "uiPosition", "speakBack", "readOnlyTools", "fetch", "root", "mode", "hotkey", "talkKey", "toggleKey", "audioUpload", "feedback", "corrections", "autoCorrect", "vocabulary", "beforePlan", "tools", "beforeSpeak", "placeholder", "beforeStep", "navigate"] as const;
 
 /** One button: press to talk, press again to stop. With mode="push", hold it while you talk. Unstyled apart from what you pass in. */
 export function VoiceButton(props: VoiceButtonProps) {
