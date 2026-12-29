@@ -31,15 +31,15 @@ jobs:
       - run: npm run build
       - run: npm run typecheck
       - run: npm test
-      - uses: changesets/action@v1
+      - uses: changesets/action@v2
         id: changesets
         with:
           version: npm run version-packages
           publish: npm run release
           title: Version Packages
           commit: Version Packages
+          github-token: ${{ secrets.GITHUB_TOKEN }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
       - name: Run CI on the Version Packages pull request
         if: steps.changesets.outputs.pullRequestNumber != ''
