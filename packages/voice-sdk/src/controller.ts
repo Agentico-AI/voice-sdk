@@ -2,7 +2,7 @@ import { perform, settle, StepError } from "./executor";
 import { Overlay } from "./overlay";
 import { Chimes } from "./sounds";
 import { matchCommand, planLocal, planWithModel, PlanError, resolve, type BeforePlan, type ResolveContext, type ToolUse } from "./planner";
-import { assess, riskOfText } from "./safety";
+import { assess, changesChoice, isDialogSubmit, mentioned, riskOfText } from "./safety";
 import { accessibleName, snapshot, visibleText } from "./snapshot";
 import { BrowserEar, BrowserVoice, browserSpeechSupport, FallbackVoice, GatewayEar, GatewayVoice, SpeechFailure, type Ear, type EarHandlers, type Voice } from "./speech";
 import { fixMishears, listJoin, normalise } from "./text";
@@ -68,8 +68,12 @@ export interface VoiceOptions {
    * "read" allows read-only tools (e.g. "what's due"), true allows all of them (each change is confirmed).
    */
   tools?: boolean | "read";
-  /** Check or change the whole reply before it is spoken. Return false to stay quiet. */
-  beforeSpeak?: (text: string) => string | false | void;
+  /**
+   * Check or change the whole reply (and every confirm question) before it is spoken or shown.
+   * Return new text, false to stay quiet (the panel shows "That wasn't read out."), or
+   * { say, show } to choose what is spoken and what the panel shows.
+   */
+  beforeSpeak?: (text: string) => string | false | void | { say?: string | false; show?: string };
   /**
    * What the button does. "handsfree" (default): press to turn voice on, and it listens until
    * you turn it off, ending each turn when you go quiet. "push": hold it while you talk.
@@ -164,6 +168,7 @@ const STOP = /^(?:stop|cancel|quiet|be quiet|shut up|enough|never mind|nevermind
 const MIC_OFF = /^(?:stop listening|turn off (?:the )?(?:mic|microphone|voice)|mic off|goodbye|bye|that s all|thats all|close voice)$/;
 
 const DECLINED = "OK, I didn't do that.";
+const NOT_READ = "That wasn't read out.";
 /** Most times one request is planned: the first plan plus up to two more after the page changes. */
 const MAX_ROUNDS = 3;
 
@@ -191,6 +196,7 @@ export class VoiceController {
   private _state: VoiceState = "idle";
   private micOpen = false;
   private runToken = 0;
+  private utterance = "";
   private pending?: { resolve: (ok: boolean) => void; control?: Control };
   private startGen = 0;
   private gatewayOk: boolean | undefined;
@@ -582,19 +588,27 @@ export class VoiceController {
   }
 
   /** Speak without replacing the panel's message. */
-  /** The reply as the app wants it spoken, or "" for nothing. */
-  private speakable(text: string): string {
-    if (!text || !this.options.beforeSpeak) return text;
+  /** What the app wants spoken ("" for nothing) and shown (undefined to keep the text as it is). */
+  private speakable(text: string): { say: string; show?: string } {
+    if (!text || !this.options.beforeSpeak) return { say: text };
+    let out: ReturnType<NonNullable<VoiceOptions["beforeSpeak"]>>;
     try {
-      const out = this.options.beforeSpeak(text);
-      return out === false ? "" : typeof out === "string" ? out : text;
+      out = this.options.beforeSpeak(text);
     } catch {
-      return "";
+      out = false;
     }
+    if (out === false) return { say: "", show: NOT_READ };
+    if (typeof out === "string") return { say: out, show: out };
+    if (out && typeof out === "object") {
+      const say = typeof out.say === "string" ? out.say : out.say === false ? "" : text;
+      return { say, show: out.show ?? (out.say === false ? NOT_READ : say) };
+    }
+    return { say: text };
   }
 
   private async speakOnly(raw: string): Promise<void> {
-    const text = this.speakable(raw);
+    const { say: text, show } = this.speakable(raw);
+    if (show !== undefined && show !== raw) this.overlay?.setMessage(show);
     if (!text || !this.voice) return;
     this.setState("speaking");
     this.earSpeaking();
@@ -602,8 +616,8 @@ export class VoiceController {
   }
 
   private async say(raw: string): Promise<void> {
-    this.overlay?.setMessage(raw);
-    const text = this.speakable(raw);
+    const { say: text, show } = this.speakable(raw);
+    this.overlay?.setMessage(show ?? raw);
     if (!text || !this.voice) return;
     const token = this.runToken;
     this.setState("speaking");
@@ -642,11 +656,12 @@ export class VoiceController {
       this.pending = { resolve, control };
     });
     this.setState("confirming");
-    this.overlay?.askConfirm(question);
+    const { say: spoken, show } = this.speakable(question);
+    this.overlay?.askConfirm(show === NOT_READ ? "Go ahead?" : (show ?? question));
     this.emit("confirm", { step, control, question });
-    if (this.voice) {
+    if (this.voice && spoken) {
       this.earSpeaking();
-      void this.voice.speak(question).then(() => {
+      void this.voice.speak(spoken).then(() => {
         if (this.pending && this.micOpen) this.earListen();
       });
     } else if (this.micOpen) this.earListen();
@@ -689,6 +704,7 @@ export class VoiceController {
     this.cancel(); // a new request drops any question still waiting
     const token = ++this.runToken;
     const live = () => token === this.runToken;
+    this.utterance = utterance;
     this.voice?.cancel();
     this.ear?.pause();
     this.setState("thinking");
@@ -838,6 +854,9 @@ export class VoiceController {
     if (!found && !(step.action === "scroll" && !step.target)) throw new StepError(`I couldn't find ${step.target ? `"${step.target}"` : "that"} on this page.`, "not_found");
     const control = found?.control;
     if (control?.sensitive && (step.action === "type" || step.action === "set")) throw new StepError(`I don't type into ${control.label}. Please do that one yourself.`, "sensitive");
+    if (control && agent?.requireMention !== false && this.utterance && changesChoice(step, control) && !mentioned(this.utterance, control, step.value)) {
+      throw new StepError(`You didn't mention ${control.label}, so I left it alone.`, "not_mentioned");
+    }
     this.overlay?.highlight(control?.el);
     this.emit("step", { step, control, index });
     const risk = assess(step, control, { trust: agent?.trust });
@@ -850,7 +869,8 @@ export class VoiceController {
         const fresh = snapshot(snapOpts).controls.find((c) => c.el === control.el);
         return !!fresh && !fresh.disabled && fingerprint(fresh) === before;
       };
-      if (!(await this.ask(`${verb} "${control?.label}"?`, step, control, stillSame))) return null;
+      const question = control && step.action === "click" && isDialogSubmit(control.el, control.name) ? submitQuestion(control, snapOpts) : `${verb} "${control?.label}"?`;
+      if (!(await this.ask(question, step, control, stillSame))) return null;
       this.setState("acting");
     }
     if (!live()) return "";
@@ -887,6 +907,23 @@ function fingerprint(c: Control): string {
     row?.getAttribute("data-id") ?? row?.getAttribute("data-key") ?? "",
     row ? visibleText(row).slice(0, 300) : "",
   ].join("|");
+}
+
+/** "Add domain with Domain coffeeshop.com.au?": what a dialog will submit, sensitive fields left out. */
+function submitQuestion(button: Control, snapOpts: Parameters<typeof snapshot>[0]): string {
+  const dialog = button.el.closest("dialog,[role=dialog],[role=alertdialog]");
+  const parts: string[] = [];
+  if (dialog) {
+    for (const f of snapshot({ ...snapOpts, root: dialog, modalScope: false }).controls) {
+      if (f.sensitive || f.el === button.el) continue;
+      if ((f.role === "textbox" || f.role === "combobox") && f.value) parts.push(`${f.label} ${f.value.slice(0, 60)}`);
+      else if (f.role === "slider" && (f.valueText ?? f.value)) parts.push(`${f.label} ${f.valueText ?? f.value}`);
+      else if ((f.role === "checkbox" || f.role === "switch") && f.checked) parts.push(`${f.label} on`);
+      else if (f.role === "radio" && f.checked) parts.push(f.label);
+    }
+  }
+  const shown = parts.slice(0, 4);
+  return `${button.label}${shown.length ? ` with ${listJoin(shown)}${parts.length > shown.length ? " and more" : ""}` : ""}?`;
 }
 
 function describeArgs(args: Record<string, unknown> | undefined): string {
