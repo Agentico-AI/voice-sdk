@@ -32,6 +32,8 @@ export interface Control {
   valueText?: string;
   /** Labels along a slider from min to max, e.g. ["Safe", "Balanced", "Wild"]. */
   ticks?: string[];
+  /** A dropdown's choices, when they can be read without opening it. */
+  options?: string[];
   /** The heading or landmark this control sits under. */
   section?: string;
   /** The landmark (nav, main...) and its label, e.g. "navigation: Launch sequence". */
@@ -144,6 +146,11 @@ export interface AgentOptions {
   maxSteps?: number;
   /** Milliseconds to wait after a step for the page to settle. Default 120. */
   settleMs?: number;
+  /**
+   * Only change a dropdown, tick box, switch, radio or slider when the request names it or the
+   * value. Default true.
+   */
+  requireMention?: boolean;
 }
 
 export interface VoiceEvents {

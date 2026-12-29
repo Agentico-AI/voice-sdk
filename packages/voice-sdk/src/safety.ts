@@ -1,4 +1,4 @@
-import { normalise } from "./text";
+import { normalise, soundKey } from "./text";
 import type { Control, Step } from "./types";
 
 /**
@@ -65,6 +65,36 @@ export function isDialogSubmit(el: Element, name: string): boolean {
   // A plain <button> in a form submits by default.
   if (el.matches("button:not([type])") && (el as HTMLButtonElement).form) return true;
   return SUBMIT_WORDS.test(normalise(name));
+}
+
+const FILLER = new Set(["the", "and", "then", "this", "that", "for", "with", "can", "you", "please", "set", "make", "change", "put", "its", "it's", "let", "lets", "let's", "okay", "now", "just", "into", "onto", "from", "our", "your", "my", "optional", "select", "choose", "pick", "tick", "untick", "check", "uncheck", "turn", "switch", "field", "box", "button"]);
+
+function words(text: string): string[] {
+  return normalise(text).split(" ").filter((w) => w.length >= 3 && !FILLER.has(w));
+}
+
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5)) return true; // registered, registration
+  return a.length >= 4 && b.length >= 4 && soundKey(a) === soundKey(b);
+}
+
+/**
+ * Did the user mention this control, or the value it's being set to? A model plan must not
+ * change a field nobody asked about ("registered for GST" changing a Type dropdown).
+ */
+export function mentioned(utterance: string, control: Control, value?: string): boolean {
+  const said = words(utterance);
+  if (!said.length) return true;
+  const target = [control.name, control.label, value ?? "", control.testId?.replace(/[-_]/g, " ") ?? ""].flatMap(words);
+  return target.some((t) => said.some((s) => sameWord(s, t)));
+}
+
+/** A step that changes a choice: a dropdown, tick box, switch, radio or slider. */
+export function changesChoice(step: Step, control: Control): boolean {
+  if (step.action !== "set" && step.action !== "type" && step.action !== "check" && step.action !== "uncheck" && step.action !== "click") return false;
+  if (step.action === "click") return control.role === "checkbox" || control.role === "switch" || control.role === "radio";
+  return control.role === "combobox" || control.role === "checkbox" || control.role === "switch" || control.role === "radio" || control.role === "slider";
 }
 
 export interface SafetyOptions {

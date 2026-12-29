@@ -33,6 +33,32 @@ function isModal(el: Element): boolean {
   return !!body && Array.from(body.children).some((c) => c.getAttribute("aria-hidden") === "true" && !c.contains(el));
 }
 
+function optionNames(opts: Element[]): string[] | undefined {
+  const names = opts.map((o) => clean(o.textContent)).filter(Boolean);
+  return names.length ? names.slice(0, 30) : undefined;
+}
+
+/** The listbox a combobox controls, when it is in the page. */
+export function listFor(el: Element): Element | undefined {
+  const doc = el.ownerDocument;
+  for (const attr of ["aria-controls", "aria-owns"]) {
+    for (const id of (el.getAttribute(attr) ?? "").split(/\s+/).filter(Boolean)) {
+      const list = doc.getElementById(id);
+      if (list && (list.getAttribute("role") === "listbox" || list.querySelector("[role=option]"))) return list;
+    }
+  }
+  return undefined;
+}
+
+/** A hidden native select that mirrors a custom dropdown (Radix renders one next to the trigger). */
+export function hiddenSelectFor(el: Element): HTMLSelectElement | undefined {
+  for (let p = el.parentElement, i = 0; p && i < 2; p = p.parentElement, i++) {
+    const sel = Array.from(p.querySelectorAll("select")).find((s) => s.closest("[aria-hidden='true']") || s.getAttribute("aria-hidden") === "true" || s.tabIndex < 0);
+    if (sel) return sel as HTMLSelectElement;
+  }
+  return undefined;
+}
+
 /** The topmost open modal dialog or sheet, if there is one. */
 export function topModal(root: ParentNode, layout: boolean): Element | undefined {
   const open = Array.from(root.querySelectorAll(DIALOGS)).filter((d) => isModal(d) && !isHidden(d, layout));
@@ -400,6 +426,16 @@ export function snapshot(options: SnapshotOptions = {}): Snapshot {
     } else if (role === "combobox" && tag === "select") {
       const sel = el as HTMLSelectElement;
       c.value = clean(sel.selectedOptions[0]?.textContent);
+      c.options = optionNames(Array.from(sel.options));
+    } else if (role === "combobox") {
+      // A custom dropdown (Radix Select and the like): a button showing the choice, a listbox when open,
+      // and often a hidden native <select> beside it that lists every choice.
+      const list = listFor(el);
+      const hidden = hiddenSelectFor(el);
+      if (list) c.options = optionNames(Array.from(list.querySelectorAll("[role=option]")));
+      else if (hidden) c.options = optionNames(Array.from(hidden.options).filter((o) => o.value !== ""));
+      if (tag !== "input") c.value = clean(el.textContent) || undefined;
+      else c.value = clean((el as HTMLInputElement).value) || undefined;
     }
 
     if (layout) {
@@ -438,6 +474,7 @@ export function describe(controls: Control[]): string {
       } else if (c.value) {
         bits.push(`value="${c.value.slice(0, 80)}"`);
       }
+      if (c.options) bits.push(`options ${c.options.map((o) => o.slice(0, 40)).join("|")}`);
       if (c.checked !== undefined) bits.push(c.checked ? "checked" : "unchecked");
       if (c.testId) bits.push(`testid=${c.testId}`);
       if (c.landmark) bits.push(`in ${c.landmark}`);

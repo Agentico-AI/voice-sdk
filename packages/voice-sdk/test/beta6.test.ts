@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+// Gaps from wiring beta.5 into Launcha (29 Dec 2026).
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createVoice, snapshot, type VoiceController } from "../src";
+import { perform } from "../src/executor";
+import { mentioned } from "../src/safety";
+import { voiceRoutes } from "../src/next";
+
+let nav: VoiceController | undefined;
+afterEach(() => {
+  nav?.destroy();
+  nav = undefined;
+  document.body.innerHTML = "";
+});
+
+const fakeVoice = (spoken: string[]) => ({ kind: "browser", unlock() {}, cancel() {}, speak: async (t: string) => (spoken.push(t), true) });
+
+/** A Radix Select lookalike: a trigger button, a hidden native select, and a listbox portal on click. */
+function radixSelect(label: string, choices: string[], value = choices[0]!) {
+  document.body.insertAdjacentHTML(
+    "beforeend",
+    `<div><span id="lbl-${label}">${label}</span><button type="button" role="combobox" aria-labelledby="lbl-${label}" aria-controls="list-${label}" aria-expanded="false"><span>${value}</span></button>
+    <div aria-hidden="true" style="position:absolute"><select tabindex="-1">${choices.map((c) => `<option value="${c.toLowerCase()}">${c}</option>`).join("")}</select></div></div>`,
+  );
+  const trigger = document.querySelector<HTMLButtonElement>(`[aria-controls="list-${label}"]`)!;
+  trigger.addEventListener("click", () => {
+    trigger.setAttribute("aria-expanded", "true");
+    document.body.insertAdjacentHTML("beforeend", `<div role="listbox" id="list-${label}">${choices.map((c) => `<div role="option">${c}</div>`).join("")}</div>`);
+    document.querySelectorAll(`#list-${label} [role=option]`).forEach((o) =>
+      o.addEventListener("click", () => {
+        trigger.querySelector("span")!.textContent = o.textContent;
+        trigger.setAttribute("aria-expanded", "false");
+        document.getElementById(`list-${label}`)!.remove();
+      }),
+    );
+  });
+  return trigger;
+}
+
+describe("custom dropdowns", () => {
+  it("lists the choices from the hidden select, and sets one by opening it and clicking the option", async () => {
+    const trigger = radixSelect("Type", ["Sole trader", "Company", "Trust"]);
+    const c = snapshot().controls.find((x) => x.name === "Type")!;
+    expect(c.role).toBe("combobox");
+    expect(c.options).toEqual(["Sole trader", "Company", "Trust"]);
+    expect(c.value).toBe("Sole trader");
+    expect(snapshot().text).toContain("options Sole trader|Company|Trust");
+    expect(await perform({ action: "set", id: c.id, value: "trust" }, c)).toBe("chose Trust in Type");
+    expect(trigger.textContent).toBe("Trust");
+  });
+
+  it("says which choices there are when the one asked for isn't there", async () => {
+    radixSelect("Type", ["Sole trader", "Company"]);
+    const c = snapshot().controls.find((x) => x.name === "Type")!;
+    await expect(perform({ action: "set", id: c.id, value: "partnership" }, c)).rejects.toThrow(/no "partnership" option. It has Sole trader, Company/);
+  });
+
+  it("won't tick a dropdown", async () => {
+    radixSelect("Type", ["Sole trader", "Company"]);
+    const c = snapshot().controls.find((x) => x.name === "Type")!;
+    await expect(perform({ action: "check", id: c.id }, c)).rejects.toThrow("isn't a tick box");
+  });
+});
+
+describe("only change what was mentioned", () => {
+  it("matches the control's name or the value, with word endings and sound-alikes", () => {
+    radixSelect("Type", ["Sole trader", "Company"]);
+    document.body.insertAdjacentHTML("beforeend", `<label><input type="checkbox"> Registered for GST</label>`);
+    const snap = snapshot();
+    const type = snap.controls.find((c) => c.name === "Type")!;
+    const gst = snap.controls.find((c) => c.name === "Registered for GST")!;
+    expect(mentioned("It is registered for GST", gst)).toBe(true);
+    expect(mentioned("It is registered for GST", type, "Company")).toBe(false);
+    expect(mentioned("make it a company", type, "Company")).toBe(true);
+    expect(mentioned("change the type", type, "Trust")).toBe(true);
+  });
+
+  it("refuses a model step that changes a field nobody asked about, and says so", async () => {
+    radixSelect("Type", ["Sole trader", "Company"]);
+    document.body.insertAdjacentHTML("beforeend", `<label><input type="checkbox"> Registered for GST</label>`);
+    const snap = snapshot();
+    const typeId = snap.controls.find((c) => c.name === "Type")!.id;
+    const gstId = snap.controls.find((c) => c.name === "Registered for GST")!.id;
+    const fetchImpl = (async (url: string) =>
+      String(url).endsWith("/plan") ? Response.json({ steps: [{ action: "check", id: gstId }, { action: "set", id: typeId, value: "Company" }] }) : Response.json({ speech: true, plan: true })) as unknown as typeof fetch;
+    nav = createVoice({ speech: "gateway", speakBack: false, ui: false, planner: "model", fetch: fetchImpl, agent: { settleMs: 1 } });
+    const said = await nav.run("It is registered for GST");
+    expect((document.querySelector("input[type=checkbox]") as HTMLInputElement).checked).toBe(true);
+    expect(document.querySelector("[role=combobox]")!.textContent).toBe("Sole trader");
+    expect(said).toContain("You didn't mention Type, so I left it alone.");
+  });
+});
+
+describe("a dialog submit reads back what it will send", () => {
+  it("asks 'Add domain with Domain coffeeshop.com.au?' and leaves sensitive fields out", async () => {
+    document.body.innerHTML = `<div role="dialog" aria-modal="true" aria-label="Add a domain"><label>Domain <input name="domain" value="coffeeshop.com.au"></label><label>Password <input type="password" value="hunter2"></label><button type="submit">Add domain</button></div>`;
+    nav = createVoice({ speech: "none", planner: "local", agent: { settleMs: 1 } });
+    const asked: string[] = [];
+    nav.on("confirm", ({ question }) => (asked.push(question), setTimeout(() => nav!.cancel(), 1)));
+    await nav.run("click add domain");
+    expect(asked).toEqual(["Add domain with Domain coffeeshop.com.au?"]);
+  });
+});
+
+describe("beforeSpeak covers questions too", () => {
+  it("checks confirm questions, and can show its own message", async () => {
+    document.body.innerHTML = `<button type="button">Publish post</button>`;
+    const seen: string[] = [];
+    const spoken: string[] = [];
+    nav = createVoice({ speech: "none", planner: "local", agent: { settleMs: 1 }, beforeSpeak: (t) => (seen.push(t), { say: false, show: "Hidden." }) });
+    (nav as unknown as { voice: unknown }).voice = fakeVoice(spoken);
+    nav.on("confirm", () => setTimeout(() => nav!.cancel(), 1));
+    await nav.run("click publish post");
+    expect(seen[0]).toBe('Click "Publish post"?');
+    expect(spoken).toEqual([]);
+  });
+
+  it("false keeps the reply quiet and shows a short note instead", async () => {
+    document.body.innerHTML = `<button type="button">Generate concepts</button>`;
+    const spoken: string[] = [];
+    nav = createVoice({ speech: "none", planner: "local", agent: { settleMs: 1 }, beforeSpeak: () => false });
+    (nav as unknown as { voice: unknown }).voice = fakeVoice(spoken);
+    const shown: string[] = [];
+    const overlay = (nav as unknown as { overlay?: { setMessage(t: string): void } }).overlay;
+    if (overlay) overlay.setMessage = (t: string) => void shown.push(t);
+    await nav.run("click generate concepts");
+    expect(spoken).toEqual([]);
+    if (overlay) expect(shown.at(-1)).toBe("That wasn't read out.");
+  });
+});
+
+describe("reserve once per reply", () => {
+  it("passes the reply id, chunk and size to reserve, and drops malformed headers", async () => {
+    const reserve = vi.fn(() => undefined);
+    const ai = { transcribe: vi.fn() as never, generateText: vi.fn() as never, generateSpeech: vi.fn(async () => ({ audio: { uint8Array: new Uint8Array([1]), mediaType: "audio/mpeg" } })) as never };
+    const { POST } = voiceRoutes({ configured: () => true, ai, reserve });
+    const speak = (headers: Record<string, string>) => POST(new Request("http://x/api/voice/speak", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ text: "Hello there" }) }));
+    await speak({ "x-voice-reply": "3f2b9c1e-1111-4222-8333-944455556666", "x-voice-chunk": "1/3" });
+    await speak({ "x-voice-reply": "<script>", "x-voice-chunk": "9/3" });
+    expect(reserve.mock.calls[0]).toEqual(["speak", expect.any(Request), { size: 11, reply: "3f2b9c1e-1111-4222-8333-944455556666", chunk: 1, chunks: 3 }]);
+    expect(reserve.mock.calls[1]![2]).toEqual({ size: 11 });
+  });
+});
