@@ -34,15 +34,15 @@ jobs:
       - uses: changesets/action@v2
         id: changesets
         with:
-          version: npm run version-packages
-          publish: npm run release
-          title: Version Packages
-          commit: Version Packages
+          version-script: npm run version-packages
+          publish-script: npm run release
+          pr-title: Version Packages
+          commit-message: Version Packages
           github-token: ${{ secrets.GITHUB_TOKEN }}
         env:
           NPM_CONFIG_PROVENANCE: "true"
       - name: Run CI on the Version Packages pull request
-        if: steps.changesets.outputs.pullRequestNumber != ''
+        if: steps.changesets.outputs.pr-number != ''
         run: gh workflow run ci.yml --ref changeset-release/main
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
