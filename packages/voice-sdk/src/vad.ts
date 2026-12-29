@@ -108,7 +108,7 @@ export class MicListener {
   /** manual: push-to-talk. No end-of-turn detection; the caller holds and releases. */
   constructor(
     private readonly handlers: MicListenerHandlers,
-    private readonly manual = false,
+    public manual = false,
   ) {}
 
   static supported(): boolean {

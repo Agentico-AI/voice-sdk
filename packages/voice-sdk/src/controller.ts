@@ -8,7 +8,10 @@ import { listJoin, normalise } from "./text";
 import type { AgentOptions, Command, Control, Listener, Plan, VoiceEvents, VoiceState, SpeechMode, Step } from "./types";
 
 export interface VoiceOptions {
-  /** "auto" (default): your Gateway routes, falling back to the browser. "browser": free, no key. "none": typing only. */
+  /**
+   * "auto" (default): your Gateway routes, falling back to the browser's speech if they fail.
+   * "gateway": your routes only, never the browser's speech. "browser": free, no key. "none": typing only.
+   */
   speech?: SpeechMode;
   /** Base URL of the routes from @agentico-ai/voice-sdk/next. Default "/api/voice". */
   endpoint?: string;
@@ -21,6 +24,8 @@ export interface VoiceOptions {
   planner?: "local" | "model" | "auto";
   /** Show the built-in overlay (mic indicator, captions, confirm card). Default true. */
   ui?: boolean;
+  /** Where the overlay sits. Default "bottom-right". Fine-tune with the --voice-offset-x and --voice-offset-y CSS variables. */
+  uiPosition?: "bottom-right" | "bottom-left" | "top-right" | "top-left";
   /** Read results aloud. Default true. */
   speakBack?: boolean;
   /** Tool names (from your server executor) that only read, so they run without a confirm. */
@@ -30,14 +35,24 @@ export interface VoiceOptions {
   /** Where to look for controls. Default the whole document. */
   root?: ParentNode;
   /**
-   * "handsfree" (default): the mic stays open and turns end when you go quiet.
-   * "push": push-to-talk. Hold the hotkey (or the button) while you talk, let go to send.
+   * What the button does. "handsfree" (default): press to turn voice on, and it listens until
+   * you turn it off, ending each turn when you go quiet. "push": hold it while you talk.
+   * Both keys work in either mode (talkKey and toggleKey).
    */
   mode?: "handsfree" | "push";
   /**
-   * Keyboard shortcut, e.g. "Alt+V" (default) or "Control+Shift+Space". In push mode, hold it
-   * to talk; in hands-free mode it turns voice on and off. false for no shortcut.
+   * Hold to talk, let go to send. Default "V". Plain keys are ignored while typing in a text
+   * field, so "v" still types. false for none.
    */
+  talkKey?: string | false;
+  /** Turn hands-free listening on and off. Default "Alt+V". false for none. */
+  toggleKey?: string | false;
+  /**
+   * How recordings are uploaded in Gateway mode. "wav" (default): converted in the browser to
+   * 16 kHz mono WAV, which every speech model takes. "original": the browser's webm or mp4.
+   */
+  audioUpload?: "wav" | "original";
+  /** @deprecated Use talkKey and toggleKey. Sets talkKey in push mode, toggleKey otherwise. */
   hotkey?: string | false;
 }
 
@@ -72,6 +87,19 @@ function keyMatches(h: Hotkey, e: KeyboardEvent): boolean {
   if (/^[0-9]$/.test(k)) return e.code === `Digit${k}` || e.key === k;
   return e.key.toLowerCase() === k || e.code.toLowerCase() === k;
 }
+
+/** Typing in a field, where a plain letter key must type rather than trigger voice. */
+export function typingIn(e: KeyboardEvent): boolean {
+  const el = (e.composedPath?.()[0] ?? e.target) as HTMLElement | null;
+  if (!el || typeof el.tagName !== "string") return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName.toLowerCase();
+  if (tag === "textarea" || tag === "select") return true;
+  if (tag !== "input") return false;
+  return !["button", "checkbox", "radio", "range", "submit", "reset", "color", "file", "image"].includes((el as HTMLInputElement).type);
+}
+
+const plainKey = (h: Hotkey) => !h.alt && !h.ctrl && !h.meta;
 
 export function hotkeyPressed(h: Hotkey, e: KeyboardEvent): boolean {
   return keyMatches(h, e) && e.altKey === h.alt && e.ctrlKey === h.ctrl && e.shiftKey === h.shift && e.metaKey === h.meta;
@@ -115,13 +143,19 @@ export class VoiceController {
   private startGen = 0;
   private gatewayOk: boolean | undefined;
   private held = false;
-  private hotkey?: Hotkey;
+  /** Hands-free listening is on: turns end on silence. Off: push-to-talk, listening only while held. */
+  private handsfree: boolean;
+  private talkKey?: Hotkey;
+  private toggleKey?: Hotkey;
   private keyHandler = (e: KeyboardEvent) => {
-    if (this.hotkey && hotkeyPressed(this.hotkey, e)) {
+    if (this.toggleKey && hotkeyPressed(this.toggleKey, e) && !(plainKey(this.toggleKey) && typingIn(e))) {
       e.preventDefault();
-      if (e.repeat) return;
-      if (this.push) void this.pushStart();
-      else void this.toggle();
+      if (!e.repeat) void this.toggleHandsfree();
+      return;
+    }
+    if (this.talkKey && hotkeyPressed(this.talkKey, e) && !(plainKey(this.talkKey) && typingIn(e))) {
+      e.preventDefault();
+      if (!e.repeat) void this.pushStart();
       return;
     }
     if (e.key === "Escape" && this._state !== "idle" && this._state !== "listening") {
@@ -130,7 +164,7 @@ export class VoiceController {
     }
   };
   private keyUpHandler = (e: KeyboardEvent) => {
-    if (this.push && this.held && this.hotkey && hotkeyReleased(this.hotkey, e)) this.pushEnd();
+    if (this.held && this.talkKey && hotkeyReleased(this.talkKey, e)) this.pushEnd();
   };
   private blurHandler = () => {
     if (this.held) this.pushEnd(); // the key up would never arrive
@@ -139,8 +173,12 @@ export class VoiceController {
   constructor(options: VoiceOptions = {}) {
     this.options = { speech: "auto", endpoint: "/api/voice", planner: "auto", ui: true, speakBack: true, ...options };
     this.commands = [...(options.commands ?? [])];
-    const hotkey = options.hotkey === undefined ? "Alt+V" : options.hotkey;
-    if (hotkey) this.hotkey = parseHotkey(hotkey);
+    this.handsfree = options.mode !== "push";
+    const legacy = options.hotkey;
+    const talk = options.talkKey !== undefined ? options.talkKey : legacy !== undefined && options.mode === "push" ? legacy : "V";
+    const toggle = options.toggleKey !== undefined ? options.toggleKey : legacy !== undefined && options.mode !== "push" ? legacy : "Alt+V";
+    if (talk) this.talkKey = parseHotkey(talk);
+    if (toggle && toggle !== talk) this.toggleKey = parseHotkey(toggle);
     if (typeof window !== "undefined") {
       window.addEventListener("keydown", this.keyHandler);
       window.addEventListener("keyup", this.keyUpHandler);
@@ -148,14 +186,41 @@ export class VoiceController {
     }
   }
 
-  /** Push-to-talk mode is on. */
+  /** The button holds to talk (mode "push"). */
   get push(): boolean {
     return this.options.mode === "push";
   }
 
-  /** The shortcut as text, e.g. "Alt+V", or undefined when there is none. */
+  /** Hands-free listening is on right now. */
+  get handsFree(): boolean {
+    return this.micOpen && this.handsfree;
+  }
+
+  /** The hold-to-talk key as text, e.g. "V", or undefined when there is none. */
   get hotkeyLabel(): string | undefined {
-    return this.hotkey?.label;
+    return this.talkKey?.label;
+  }
+
+  /** The hands-free on/off key as text, e.g. "Alt+V". */
+  get toggleKeyLabel(): string | undefined {
+    return this.toggleKey?.label;
+  }
+
+  /** Turn hands-free listening on (opening the mic) or off (closing it). */
+  async toggleHandsfree(): Promise<void> {
+    if (this.micOpen && this.handsfree) {
+      this.stop();
+      return;
+    }
+    this.handsfree = true;
+    if (!this.micOpen) {
+      await this.start();
+      return;
+    }
+    this.ear?.setManual?.(false);
+    this.overlay?.setMessage("");
+    this.earListen();
+    this.setState("listening");
   }
 
   /** Turn voice on or off. */
@@ -167,8 +232,13 @@ export class VoiceController {
   /** Push-to-talk: start talking. Opens the mic the first time. Call from a key or pointer down. */
   async pushStart(): Promise<void> {
     if (this.held) return;
+    if (this.micOpen && this.handsfree) {
+      this.voice?.cancel(); // already listening: holding the key just cuts off a reply
+      return;
+    }
     this.held = true;
     if (!this.micOpen) {
+      this.handsfree = false;
       await this.start(); // listens straight away if the key is still down
       return;
     }
@@ -186,18 +256,20 @@ export class VoiceController {
 
   /** Listen for the next turn. In push mode only while the key is held. */
   private earListen(): void {
-    if (this.push && !this.held) this.ear?.pause();
+    if (!this.handsfree && !this.held) this.ear?.pause();
     else this.ear?.listen();
   }
 
   /** A reply is playing. Hands-free ears keep listening for barge-in. */
   private earSpeaking(): void {
-    if (this.push && this.held) return;
+    if (!this.handsfree && this.held) return;
     this.ear?.speaking();
   }
 
   private readyMessage(): string {
-    return this.push ? (this.hotkey ? `Hold ${this.hotkey.label} to talk.` : "Hold the button to talk.") : "";
+    if (this.handsfree) return "";
+    const toggle = this.toggleKey ? ` Press ${this.toggleKey.label} for hands-free.` : "";
+    return (this.talkKey ? `Hold ${this.talkKey.label} to talk.` : "Hold the button to talk.") + toggle;
   }
 
   // Events -------------------------------------------------------------------
@@ -260,7 +332,7 @@ export class VoiceController {
       onConfirm: () => this.confirm(),
       onCancel: () => this.cancel(),
       onClose: () => this.stop(),
-    }));
+    }, document, this.options.uiPosition));
   }
 
   /** Open the panel for typing, without the mic. */
@@ -336,6 +408,7 @@ export class VoiceController {
 
   private makeVoice(useGateway: boolean): Voice | undefined {
     if (!this.options.speakBack) return undefined;
+    if (useGateway && this.options.speech === "gateway") return new GatewayVoice(this.options.endpoint, this.fetcher()); // no browser speech at all
     const browser = new BrowserVoice(this.lang());
     if (!useGateway) return browser;
     return new FallbackVoice(new GatewayVoice(this.options.endpoint, this.fetcher()), browser, (reason) => this.emit("fallback", { from: "gateway", to: "browser", reason }));
@@ -362,7 +435,7 @@ export class VoiceController {
       return;
     }
     this.ear?.close();
-    const ear: Ear = useGateway ? new GatewayEar(this.options.endpoint, this.earHandlers(), this.fetcher(), this.push) : new BrowserEar(this.earHandlers(), this.lang());
+    const ear: Ear = useGateway ? new GatewayEar(this.options.endpoint, this.earHandlers(), this.fetcher(), !this.handsfree, this.options.audioUpload ?? "wav") : new BrowserEar(this.earHandlers(), this.lang());
     this.ear = ear;
     try {
       await ear.open();
@@ -385,7 +458,7 @@ export class VoiceController {
     ui?.setMessage(this.held ? "" : this.readyMessage());
     this.emit("mic", { open: true });
     this.earListen();
-    this.setState(this.push && this.held ? "hearing" : "listening");
+    this.setState(!this.handsfree && this.held ? "hearing" : "listening");
   }
 
   private closeMic(): void {
@@ -402,6 +475,7 @@ export class VoiceController {
   stop(): void {
     this.startGen++;
     this.held = false;
+    this.handsfree = this.options.mode !== "push";
     this.interrupt();
     this.closeMic();
     this.overlay?.hide();

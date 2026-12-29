@@ -37,10 +37,11 @@ Works in plain HTML, Vue, Svelte, Angular, Tauri and Rust/WASM frontends (Leptos
 - **Plans from one sentence.** A built-in planner handles "go to X", "click X", "set X to Y", "type Y into X", "steer it Y" and chains with "and then". If it isn't sure, your server's model plans from a trimmed list of controls (no page text, no sensitive fields).
 - **Your commands first.** `commands: [{ id, phrases: ["create (a) quote for {client}"], run }]`, or `registerAction({ id, label, run })`.
 - **Safe by rules.** Delete, pay, send, publish and similar ask first, every time. Pay and delete can't be trusted away. Password, card and one-time-code fields are never typed into. Escape or Stop cancels everything.
-- **Push-to-talk or hands-free.** `mode: "push"`: hold **Alt+V** (or the button) while you talk, let go to send. Change the key with `hotkey: "Control+Shift+Space"`, or `hotkey: false` for none. In hands-free mode the hotkey turns voice on and off.
+- **Push-to-talk and hands-free.** Hold **V** to talk and let go to send. Press **Alt+V** to turn hands-free listening on, so it keeps responding to commands until you press Alt+V again. V still types normally in text fields. Change them with `talkKey` and `toggleKey`, or set either to `false`. `mode: "push"` makes the button hold-to-talk.
 - **Any AI provider.** Model id strings go through Vercel AI Gateway. Or pass any AI SDK provider model, e.g. OpenRouter for planning: `voiceRoutes({ models: { plan: createOpenRouter()("anthropic/claude-haiku-5.5") } })`. Speech needs a provider with speech models (Gateway, OpenAI, ElevenLabs and others).
 - **Hands-free.** End-of-turn detection from the mic level and talking over a reply to interrupt it (Gateway mode), or Web Speech recognition (browser mode). A visible indicator whenever the mic is on.
-- **Falls back.** If the Gateway speech call fails, it switches to the browser's speech for the rest of the session.
+- **Falls back, or doesn't.** With `speech: "auto"`, if the Gateway speech call fails it switches to the browser's speech for the rest of the session. `speech: "gateway"` never uses the browser's speech.
+- **Plays well with dialogs.** Clicking or typing in the voice panel doesn't close an open Radix, shadcn or similar dialog. Move the panel with `uiPosition: "bottom-left"`.
 
 ## Imports (one package)
 
