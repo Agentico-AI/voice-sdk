@@ -1,5 +1,19 @@
 # @agentico-ai/voice-sdk
 
+## 0.1.0-beta.2
+
+### Patch Changes
+
+- [#11](https://github.com/Agentico-AI/voice-sdk/pull/11) [`536e007`](https://github.com/Agentico-AI/voice-sdk/commit/536e007b87c9476572606c048f960a801eb2aa8f) Thanks [@roblineker](https://github.com/roblineker)! - Fixes from the first real trial:
+  
+  - Recordings are converted to 16 kHz mono WAV in the browser before upload. Microsoft MAI-Transcribe rejected the browser's webm audio, so speech to text failed every time.
+  - Hold V to talk, and press Alt+V to turn hands-free listening on and off. New `talkKey` and `toggleKey` options. Plain keys are ignored while typing in a field.
+  - Clicking or typing in the voice panel no longer closes the app's open dialog.
+  - `uiPosition` moves the panel to another corner.
+  - `speech: "gateway"` never falls back to the browser's speech.
+  - Hooks can throw `VoiceRefusal` (or a `Response`) to refuse with their own message and status, instead of a generic 502.
+  - `VOICE_*_MODEL` env vars no longer override models the app set.
+
 ## 0.1.0-beta.1
 
 ### Patch Changes
