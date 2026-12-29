@@ -1,5 +1,11 @@
 # @agentico-ai/voice-sdk
 
+## 0.1.0-beta.10
+
+### Patch Changes
+
+- [#27](https://github.com/Agentico-AI/voice-sdk/pull/27) [`af79342`](https://github.com/Agentico-AI/voice-sdk/commit/af793426a905e8eb5849d558e33ec51c2b06b6ba) Thanks [@roblineker](https://github.com/roblineker)! - `voiceRoutes({ useEnv: false })` ignores the VOICE_STT_MODEL, VOICE_TTS_MODEL, VOICE_TTS_VOICE and VOICE_PLAN_MODEL env vars, for apps that set models and voices themselves (for example inside their own `ai` wrappers).
+
 ## 0.1.0-beta.9
 
 ### Patch Changes
