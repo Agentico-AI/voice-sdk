@@ -297,8 +297,32 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
   const report = (code: string, e: unknown) => options.onError?.(code, { name: e instanceof Error ? e.name : typeof e });
   const maxJson = options.maxJsonBytes ?? 100_000;
   let warned = false;
-  /** In production, refuse unauthenticated calls unless the app opted in. */
+  /** An auth hook may refuse with its own answer by throwing a Response or a VoiceRefusal. */
+  async function gate(request: Request): Promise<Response | undefined> {
+    try {
+      await allowedCache(request);
+      return undefined;
+    } catch (e) {
+      if (e instanceof Response) return e;
+      if (e instanceof VoiceRefusal) return json({ error: e.message }, e.status);
+      return json({ error: "Sign in first." }, 401);
+    }
+  }
+  const authResults = new WeakMap<Request, Promise<boolean>>();
+  function allowedCache(request: Request): Promise<boolean> {
+    let p = authResults.get(request);
+    if (!p) authResults.set(request, (p = allowedRaw(request)));
+    return p;
+  }
   async function allowed(request: Request): Promise<boolean> {
+    try {
+      return await allowedCache(request);
+    } catch {
+      return false;
+    }
+  }
+  /** In production, refuse unauthenticated calls unless the app opted in. */
+  async function allowedRaw(request: Request): Promise<boolean> {
     if (options.auth) {
       try {
         return !!(await options.auth(request));
@@ -463,6 +487,8 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
   async function POST(request: Request, context?: { params?: Promise<Record<string, unknown>> | Record<string, unknown> }): Promise<Response> {
     const params = context?.params ? await context.params : undefined;
     const action = actionFrom(request, params);
+    const refusedAuth = await gate(request);
+    if (refusedAuth) return refusedAuth;
     if (!(await allowed(request))) return json({ error: "Sign in first." }, 401);
     if ((action === "transcribe" || action === "speak" || action === "plan") && !configured(request)) return json({ error: "Voice isn't set up on the server." }, 503);
     try {
@@ -498,6 +524,8 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
   async function GET(request: Request, context?: { params?: Promise<Record<string, unknown>> | Record<string, unknown> }): Promise<Response> {
     const params = context?.params ? await context.params : undefined;
     if (actionFrom(request, params) !== "status") return json({ error: "Not found." }, 404);
+    const refusedAuth = await gate(request);
+    if (refusedAuth) return refusedAuth;
     if (!(await allowed(request))) return json({ speech: false, plan: false, tools: false }, 401);
     const ok = configured(request);
     return json({ speech: ok, plan: ok, tools: !!options.tools });

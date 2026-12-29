@@ -275,3 +275,42 @@ describe("typing: false", () => {
     expect(root.querySelector("input")).toBeNull();
   });
 });
+
+describe("beta.14: from the Eve and admin trials", () => {
+  it("an auth hook can refuse with its own message", async () => {
+    const { VoiceRefusal } = await import("../src/next");
+    const { POST } = voiceRoutes({ configured: () => true, auth: () => { throw new VoiceRefusal("Voice is off for you.", 403); } });
+    const res = await POST(new Request("http://x/api/voice/plan", { method: "POST", body: "{}" }));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("Voice is off for you.");
+  });
+
+  it("commands can call tools and navigate", async () => {
+    document.body.innerHTML = "<h1>Admin</h1>";
+    const opened: string[] = [];
+    const fetchImpl = (async (url: string) => (String(url).endsWith("/tool") ? Response.json({ open: "/admin/clients/7", say: "Found it." }) : Response.json({}))) as unknown as typeof fetch;
+    nav = createVoice({ speech: "none", planner: "local", fetch: fetchImpl, navigate: (p) => opened.push(p), commands: [{ id: "open", phrases: ["open client {name}"], run: async (ctx) => { const r = await ctx.callTool("find_client", { name: ctx.slots.name }); if (r.open) ctx.navigate(r.open); ctx.say(r.say ?? ""); } }] });
+    await nav.run("open client acme");
+    expect(opened).toEqual(["/admin/clients/7"]);
+  });
+
+  it("done reports each step's outcome, and a declined write isn't 'done'", async () => {
+    document.body.innerHTML = `<button type="button">Publish post</button>`;
+    nav = createVoice({ speech: "none", planner: "local", agent: { settleMs: 1 } });
+    nav.on("confirm", () => setTimeout(() => nav!.cancel(), 1));
+    let outcomes: string[] = [];
+    nav.on("done", ({ results }) => (outcomes = results.map((r) => r.outcome)));
+    await nav.run("click publish post");
+    expect(outcomes).toEqual(["declined"]);
+  });
+
+  it("a beforeStep that throws says why, and speakErrors speaks refusals in quiet mode", async () => {
+    document.body.innerHTML = `<button type="button">Generate concepts</button>`;
+    const spoken: string[] = [];
+    nav = createVoice({ speech: "none", planner: "local", feedback: "sounds", speakErrors: true, agent: { settleMs: 1 }, beforeStep: () => { throw new Error("Voice can't press that."); } });
+    (nav as unknown as { voice: unknown }).voice = fakeVoice(spoken);
+    (nav as unknown as { chimes: { play(k: string): void } }).chimes.play = () => undefined;
+    expect(await nav.run("click generate concepts")).toContain("Voice can't press that.");
+    expect(spoken).toEqual(["Voice can't press that."]);
+  });
+});

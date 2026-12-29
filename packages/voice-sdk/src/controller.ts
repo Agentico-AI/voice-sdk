@@ -6,7 +6,7 @@ import { assess, changesChoice, isDialogSubmit, mentioned, riskOfText } from "./
 import { accessibleName, snapshot, visibleText } from "./snapshot";
 import { BrowserEar, BrowserVoice, browserSpeechSupport, FallbackVoice, GatewayEar, GatewayVoice, SpeechFailure, type Ear, type EarHandlers, type Voice } from "./speech";
 import { fixMishears, listJoin, normalise } from "./text";
-import type { AgentOptions, Command, Control, Listener, Plan, VoiceEvents, VoiceState, SpeechMode, Step } from "./types";
+import type { AgentOptions, Command, Control, Listener, Plan, VoiceEvents, VoiceState, SpeechMode, Step, StepOutcome } from "./types";
 
 export interface VoiceOptions {
   /**
@@ -72,6 +72,8 @@ export interface VoiceOptions {
   navigate?: (path: string) => void;
   /** Show the panel's text box and Go button for typed commands. Default true. */
   typing?: boolean;
+  /** In quiet mode, also speak why something failed or was refused. Default false. */
+  speakErrors?: boolean;
   /** The voice panel's typing hint. Default "Or type: open brand". */
   placeholder?: string;
   /**
@@ -762,6 +764,7 @@ export class VoiceController {
     this.setState("acting");
     const maxSteps = agent?.maxSteps ?? 8;
     const steps: Step[] = [];
+    const results: { step: Step; outcome: StepOutcome }[] = [];
     let says = plan.say;
     // A request like "add domain example.com" opens a dialog first, then fills it: plan again on the new page.
     for (let round = 0; ; round++) {
@@ -774,10 +777,13 @@ export class VoiceController {
           const desc = await this.runStep(step, i, ctx, snapOpts, agent, live);
           if (desc === null) {
             stopped = DECLINED;
+            results.push({ step, outcome: "declined" });
             break;
           }
           if (desc) done.push(desc);
+          results.push({ step, outcome: "done" });
         } catch (e) {
+          results.push({ step, outcome: "failed" });
           stopped = e instanceof StepError ? e.message : e instanceof Error ? e.message : "Something went wrong.";
           failedStep = true;
           this.fail(stopped, e instanceof StepError ? e.code : "step_failed");
@@ -811,7 +817,7 @@ export class VoiceController {
 
     if (plan.unresolved?.length && !stopped) stopped = `I couldn't work out "${plan.unresolved[0]}".`;
     const said = readBack(done, stopped, says);
-    this.emit("done", { said, steps });
+    this.emit("done", { said, steps, results });
     if (this.sounds) {
       if (!stopped) this.chimes.play("ok");
       else if (!failedStep && stopped !== DECLINED) this.chimes.play("fail"); // a failed step already played it
@@ -820,7 +826,8 @@ export class VoiceController {
       this.overlay?.setMessage(said, !!stopped && stopped !== DECLINED);
       // Quiet mode speaks only answers the user asked for (a command's say(), a read-only tool's
       // reply such as what's due). The model's own summary ("Opening Brand.") is commentary: shown, not spoken.
-      const answer = this.answers.filter(Boolean).join(" ");
+      const failed = !!stopped && stopped !== DECLINED;
+      const answer = [...this.answers, failed && this.options.speakErrors ? stopped : ""].filter(Boolean).join(" ");
       if (answer) await this.speakOnly(answer);
     } else await this.say(said);
     if (token === this.runToken) this.listenAgain();
@@ -833,14 +840,24 @@ export class VoiceController {
   }
 
   /** Returns a description, "" for nothing to say, or null when the user said no. */
+  /** Go to a same-site path only. Returns false for anything else. */
+  private go(path: string): boolean {
+    if (!/^\/(?![\/\\])/.test(path)) return false;
+    if (this.options.navigate) this.options.navigate(path);
+    else if (typeof location !== "undefined") location.assign(path);
+    return true;
+  }
+
   /** The app's veto. Returns null to decline quietly; throws to stop with the app's message. */
   private async vetted(step: Step, control: Control | undefined): Promise<boolean> {
     if (!this.options.beforeStep) return true;
     let out: boolean | string | void;
     try {
       out = await this.options.beforeStep(step, control);
-    } catch {
-      out = false;
+    } catch (e) {
+      // The app's own check failed: stop, and say so rather than pretending the user declined.
+      const reason = e instanceof Error && e.message && e.message.length <= 200 ? e.message : "That step was blocked.";
+      throw new StepError(reason, "before_step_failed");
     }
     if (typeof out === "string") throw new StepError(out, "vetoed");
     return out !== false;
@@ -860,7 +877,18 @@ export class VoiceController {
       if (needsYes && !(await this.ask(`${label}?`, step))) return null;
       if (!live()) return "";
       let spoken = "";
-      await command.run({ slots: (step.args as Record<string, string>) ?? {}, utterance: "", say: (t) => (spoken = t) });
+      await command.run({
+        slots: (step.args as Record<string, string>) ?? {},
+        utterance: this.utterance,
+        say: (t) => (spoken = t),
+        callTool: async (name, args = {}) => {
+          const res = await this.fetcher()(`${this.options.endpoint}/tool`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, args, confirmed: true }) });
+          const data = (await res.json().catch(() => ({}))) as { say?: string; result?: unknown; open?: string; error?: string };
+          if (!res.ok) throw new StepError(data.error ?? `${name} didn't work.`, "tool_failed");
+          return data;
+        },
+        navigate: (path) => this.go(path),
+      });
       if (spoken) this.answers.push(spoken); // something the user asked to hear
       return spoken || `done: ${label}`;
     }
@@ -873,11 +901,7 @@ export class VoiceController {
       const res = await this.fetcher()(`${this.options.endpoint}/tool`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: step.name, args: step.args ?? {}, confirmed: !readOnly, meta: step.meta }) });
       const data = (await res.json().catch(() => ({}))) as { say?: string; error?: string; open?: string };
       if (!res.ok) throw new StepError(data.error ?? `${step.name} didn't work.`, "tool_failed");
-      if (typeof data.open === "string" && /^\/(?![\/\\])/.test(data.open) && live()) {
-        if (this.options.navigate) this.options.navigate(data.open);
-        else if (typeof location !== "undefined") location.assign(data.open);
-        if (!data.say) return `opened ${data.open}`;
-      }
+      if (typeof data.open === "string" && live() && this.go(data.open) && !data.say) return `opened ${data.open}`;
       if (readOnly && data.say) this.answers.push(data.say); // an answer, e.g. what's due
       return data.say ?? `done: ${step.name}`;
     }
