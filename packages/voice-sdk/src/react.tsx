@@ -177,7 +177,7 @@ export interface VoiceButtonProps extends VoiceOptions, Omit<ButtonHTMLAttribute
   children?: ReactNode | ((v: UseVoice) => ReactNode);
 }
 
-const OPTION_KEYS = ["speech", "endpoint", "lang", "commands", "agent", "planner", "ui", "uiPosition", "speakBack", "readOnlyTools", "fetch", "root", "mode", "hotkey", "talkKey", "toggleKey", "audioUpload", "feedback", "corrections", "autoCorrect", "vocabulary", "beforePlan", "tools", "beforeSpeak"] as const;
+const OPTION_KEYS = ["speech", "endpoint", "lang", "commands", "agent", "planner", "ui", "uiPosition", "speakBack", "readOnlyTools", "fetch", "root", "mode", "hotkey", "talkKey", "toggleKey", "audioUpload", "feedback", "corrections", "autoCorrect", "vocabulary", "beforePlan", "tools", "beforeSpeak", "placeholder"] as const;
 
 /** One button: press to talk, press again to stop. With mode="push", hold it while you talk. Unstyled apart from what you pass in. */
 export function VoiceButton(props: VoiceButtonProps) {

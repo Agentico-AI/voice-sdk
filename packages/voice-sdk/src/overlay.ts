@@ -91,6 +91,7 @@ export class Overlay {
     private readonly handlers: OverlayHandlers,
     doc: Document = document,
     position: OverlayPosition = "bottom-right",
+    private readonly placeholder = "Or type: open brand",
   ) {
     this.host = doc.createElement("voice-overlay");
     this.host.setAttribute("data-voice", "off");
@@ -151,7 +152,7 @@ export class Overlay {
     this.confirmEl.append(no, yes);
 
     const form = h("form", { "aria-label": "Type a command" });
-    this.input = h("input", { type: "text", placeholder: "Or type: open brand", "aria-label": "Type a command", autocomplete: "off" }) as HTMLInputElement;
+    this.input = h("input", { type: "text", placeholder: this.placeholder, "aria-label": "Type a command", autocomplete: "off" }) as HTMLInputElement;
     const go = h("button", { type: "submit" }, "Go");
     form.append(this.input, go);
     form.addEventListener("submit", (e) => {

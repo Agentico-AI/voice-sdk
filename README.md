@@ -45,7 +45,7 @@ Works in plain HTML, Vue, Svelte, Angular, Tauri and Rust/WASM frontends (Leptos
 - **Quiet mode.** `feedback: "sounds"` plays a ding when something worked and a dull tone when it didn't, with no running commentary. Answers you asked for (like "what's due") and confirm questions are still spoken.
 - **Only what's on screen.** Voice works the page the way you would. When a modal dialog or sheet is open, only its controls are read and used. Hidden, `aria-hidden`, `inert` and off-page controls are skipped. "Add domain example.com" clicks Add, waits for the dialog, then fills it in. The button that finishes a dialog (Add, Save, Create and so on) asks first, and reads back what it will send: "Add domain with Domain coffeeshop.com.au?" (sensitive fields left out).
 - **Dropdowns.** Native selects and custom ones (Radix Select and the like) are read with their choices and set by name: it opens the list and clicks the option.
-- **Only what you mentioned.** A dropdown, tick box, switch, radio or slider is only changed when the request names it or the value. "It's registered for GST" ticks the GST box and leaves Type alone. Turn it off with `agent: { requireMention: false }`.
+- **Only what you mentioned.** A dropdown, tick box, switch, radio or slider is only changed when the request names it or the value. "It's registered for GST" ticks the GST box and leaves Type alone. Turn it off with `agent: { requireMention: false }`. Add your app's own risky words with `agent: { riskWords: ["pause all"] }`, and change the panel's typing hint with `placeholder`.
 - **Plays well with dialogs.** Clicking or typing in the voice panel doesn't close an open Radix, shadcn or similar dialog. Move the panel with `uiPosition: "bottom-left"`.
 
 ## Server hooks
@@ -54,7 +54,7 @@ Works in plain HTML, Vue, Svelte, Angular, Tauri and Rust/WASM frontends (Leptos
 
 | Option | What it does |
 |---|---|
-| `auth(request)` | Return false to refuse. Production refuses everything without it |
+| `auth(request)` | Return false to refuse. Production refuses everything without it. If it throws, the call is refused (401) and `onError` hears `voice.auth` |
 | `beforeSend(text, kind)` | Check everything before it goes to a model: `plan` (what was said), `page` (title, path and controls), `commands` and `speak` (the whole text, before it's cut to length). Return a string to refuse |
 | `reserve(kind, request, info)` | Reserve usage first. Return `{ record, fail }` to hear how it went, or `{ status, error }` to refuse. `info.size` is the characters to speak or bytes of audio. For `/speak`, `info.reply`, `info.chunk` and `info.chunks` say which reply a chunk belongs to (see below) |
 | `tools` | `{ listTools, prepare?, callTool }`. Off unless the page opts in with `createVoice({ tools: "read" })` (read-only tools) or `tools: true` (all, each change confirmed). The page can only narrow what the server offers. `prepare` runs before the user is asked: resolve names to exact records, and return the exact question plus any `meta` (e.g. a signed proposal) that comes back to `callTool`. `ToolInfo.label` gives a friendly name |
