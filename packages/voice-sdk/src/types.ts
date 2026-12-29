@@ -105,7 +105,13 @@ export interface CommandContext {
   slots: Record<string, string>;
   utterance: string;
   say: (text: string) => void;
+  /** Call one of the server's tools as this user (no confirm: ask with risk "confirm" on the command). */
+  callTool: (name: string, args?: Record<string, unknown>) => Promise<{ say?: string; result?: unknown; open?: string }>;
+  /** Go to a same-site path, through the app's navigate option if it has one. */
+  navigate: (path: string) => void;
 }
+
+export type StepOutcome = "done" | "declined" | "failed" | "skipped";
 
 export interface Command {
   id: string;
@@ -161,7 +167,7 @@ export interface VoiceEvents {
   plan: Plan;
   step: { step: Step; control?: Control; index: number };
   confirm: { step: Step; control?: Control; question: string };
-  done: { said: string; steps: Step[] };
+  done: { said: string; steps: Step[]; results: { step: Step; outcome: StepOutcome }[] };
   error: { message: string; code: string };
   fallback: { from: "gateway"; to: "browser"; reason: string };
   mic: { open: boolean };

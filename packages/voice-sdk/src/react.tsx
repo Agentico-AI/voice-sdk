@@ -97,8 +97,9 @@ export function useVoice(options: VoiceOptions & { onReady?: (voice: VoiceContro
         if (released) nav.pushEnd();
       });
     };
-    const up = () => {
-      released = true;
+    // Only letting go of the talk key itself ends the hold, whatever modifiers are down by then.
+    const up = (e: KeyboardEvent) => {
+      if (talk && hotkeyDown({ ...talk, alt: e.altKey, ctrl: e.ctrlKey, shift: e.shiftKey, meta: e.metaKey }, e)) released = true;
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -178,7 +179,7 @@ export interface VoiceButtonProps extends VoiceOptions, Omit<ButtonHTMLAttribute
   children?: ReactNode | ((v: UseVoice) => ReactNode);
 }
 
-const OPTION_KEYS = ["speech", "endpoint", "lang", "commands", "agent", "planner", "ui", "uiPosition", "speakBack", "readOnlyTools", "fetch", "root", "mode", "hotkey", "talkKey", "toggleKey", "audioUpload", "feedback", "corrections", "autoCorrect", "vocabulary", "beforePlan", "tools", "beforeSpeak", "placeholder", "beforeStep", "navigate", "typing"] as const;
+const OPTION_KEYS = ["speech", "endpoint", "lang", "commands", "agent", "planner", "ui", "uiPosition", "speakBack", "readOnlyTools", "fetch", "root", "mode", "hotkey", "talkKey", "toggleKey", "audioUpload", "feedback", "corrections", "autoCorrect", "vocabulary", "beforePlan", "tools", "beforeSpeak", "placeholder", "beforeStep", "navigate", "typing", "speakErrors"] as const;
 
 /** One button: press to talk, press again to stop. With mode="push", hold it while you talk. Unstyled apart from what you pass in. */
 export function VoiceButton(props: VoiceButtonProps) {
