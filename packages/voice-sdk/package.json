@@ -1,6 +1,6 @@
 {
   "name": "@agentico-ai/voice-sdk",
-  "version": "0.1.0-beta.11",
+  "version": "0.1.0-beta.12",
   "description": "Voice control for any web app: reads the page, plans from one sentence, asks before risky actions. Core, Web Component, React and Next.js route helpers.",
   "license": "MIT",
   "author": "Agentico Pty Ltd",

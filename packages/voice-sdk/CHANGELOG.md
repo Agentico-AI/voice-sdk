@@ -1,5 +1,11 @@
 # @agentico-ai/voice-sdk
 
+## 0.1.0-beta.12
+
+### Patch Changes
+
+- [#31](https://github.com/Agentico-AI/voice-sdk/pull/31) [`3510f39`](https://github.com/Agentico-AI/voice-sdk/commit/3510f39ec9b17972f11230a4908a62eb04eb648a) Thanks [@roblineker](https://github.com/roblineker)! - Spoken replies are split into sentences only where a space or the end of the text follows the full stop, so domains like kelp.com.au and numbers like 3.5 are no longer broken across two speech calls.
+
 ## 0.1.0-beta.11
 
 ### Patch Changes
