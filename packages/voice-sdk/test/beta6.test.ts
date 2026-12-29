@@ -256,3 +256,12 @@ describe("quiet mode really is quiet", () => {
     expect(spoken).toEqual([]);
   });
 });
+
+describe("splitting replies for speech", () => {
+  it("doesn't break a domain or a decimal mid-word", async () => {
+    const { splitForSpeech } = await import("../src/text");
+    expect(splitForSpeech("Two things are due: renew kelp.com.au, and lodge the BAS.")).toEqual(["Two things are due: renew kelp.com.au, and lodge the BAS."]);
+    expect(splitForSpeech("Version 3.5 is out. Update kelp.com.au next! Done?")).toEqual(["Version 3.5 is out.", "Update kelp.com.au next! Done?"]);
+    expect(splitForSpeech("No full stop at the end")).toEqual(["No full stop at the end"]);
+  });
+});
