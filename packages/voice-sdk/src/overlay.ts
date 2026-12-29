@@ -92,6 +92,7 @@ export class Overlay {
     doc: Document = document,
     position: OverlayPosition = "bottom-right",
     private readonly placeholder = "Or type: open brand",
+    private readonly typing = true,
   ) {
     this.host = doc.createElement("voice-overlay");
     this.host.setAttribute("data-voice", "off");
@@ -164,7 +165,7 @@ export class Overlay {
     });
 
     this.live = h("div", { class: "sr", "aria-live": "polite" });
-    this.panel.append(top, this.heardEl, this.msgEl, this.confirmEl, form, this.live);
+    this.panel.append(top, this.heardEl, this.msgEl, this.confirmEl, ...(this.typing ? [form] : []), this.live);
     this.hl = h("div", { class: "hl", hidden: "", "aria-hidden": "true" });
     this.root.append(this.panel, this.hl);
     (doc.body ?? doc.documentElement).append(this.host);
@@ -188,7 +189,7 @@ export class Overlay {
   }
 
   focusInput(): void {
-    this.input.focus();
+    if (this.typing) this.input.focus();
   }
 
   setMic(open: boolean): void {
