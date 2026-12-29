@@ -151,6 +151,8 @@ export interface AgentOptions {
    * value. Default true.
    */
   requireMention?: boolean;
+  /** Your app's own risky words, e.g. ["approve payout", "pause all"]. Controls naming them ask first. */
+  riskWords?: string[];
 }
 
 export interface VoiceEvents {

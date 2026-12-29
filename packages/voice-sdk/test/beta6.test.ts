@@ -141,3 +141,28 @@ describe("reserve once per reply", () => {
     expect(reserve.mock.calls[1]![2]).toEqual({ size: 11 });
   });
 });
+
+describe("from the Dispatch Eve trial", () => {
+  it("app risk words ask first", async () => {
+    const { assess } = await import("../src/safety");
+    document.body.innerHTML = `<button type="button">Pause all agents</button><button type="button">Open audit log</button>`;
+    const [pause, open] = snapshot().controls;
+    expect(assess({ action: "click", id: pause!.id }, pause!)).toBe("safe");
+    expect(assess({ action: "click", id: pause!.id }, pause!, { riskWords: ["pause all"] })).toBe("confirm");
+    expect(assess({ action: "click", id: open!.id }, open!, { riskWords: ["pause all"] })).toBe("safe");
+  });
+
+  it("an auth hook that throws refuses with 401 instead of a raw 500", async () => {
+    const onError = vi.fn();
+    const { GET } = voiceRoutes({ configured: () => true, onError, auth: () => { throw new Error("db down"); } });
+    const res = await GET(new Request("http://x/api/voice/status"));
+    expect(res.status).toBe(401);
+    expect(onError).toHaveBeenCalledWith("voice.auth", { name: "Error" });
+  });
+
+  it("the panel's typing hint can be changed", () => {
+    nav = createVoice({ speech: "none", placeholder: "Or type: go to approvals" });
+    nav.openPanel();
+    expect(document.querySelector("voice-overlay")!.shadowRoot!.querySelector("input")!.placeholder).toBe("Or type: go to approvals");
+  });
+});

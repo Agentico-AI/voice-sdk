@@ -63,6 +63,8 @@ export interface VoiceOptions {
    * with (said to the user), or false for a default refusal.
    */
   beforePlan?: BeforePlan;
+  /** The voice panel's typing hint. Default "Or type: open brand". */
+  placeholder?: string;
   /**
    * Let the model use the server's tools. Default false: voice only does what's on screen.
    * "read" allows read-only tools (e.g. "what's due"), true allows all of them (each change is confirmed).
@@ -300,6 +302,8 @@ export class VoiceController {
     if (!this.micOpen) {
       this.handsfree = false;
       await this.start(); // listens straight away if the key is still down
+      // Let go before the mic was ready: nothing was heard, so say so instead of failing quietly.
+      if (!this.held && this.micOpen) this.overlay?.setMessage(`Mic's on. Hold ${this.hotkeyLabel ?? "the button"} while you talk.`);
       return;
     }
     this.voice?.cancel(); // talking over a reply stops it
@@ -392,7 +396,7 @@ export class VoiceController {
       onConfirm: () => this.confirm(),
       onCancel: () => this.cancel(),
       onClose: () => this.stop(),
-    }, document, this.options.uiPosition));
+    }, document, this.options.uiPosition, this.options.placeholder));
   }
 
   /** Open the panel for typing, without the mic. */
@@ -859,7 +863,7 @@ export class VoiceController {
     }
     this.overlay?.highlight(control?.el);
     this.emit("step", { step, control, index });
-    const risk = assess(step, control, { trust: agent?.trust });
+    const risk = assess(step, control, { trust: agent?.trust, riskWords: agent?.riskWords });
     if (risk !== "safe") {
       const verb = step.action === "navigate" || step.action === "click" ? "Click" : "Change";
       const before = control ? fingerprint(control) : "";

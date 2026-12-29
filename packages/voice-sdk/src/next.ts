@@ -294,7 +294,15 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
   let warned = false;
   /** In production, refuse unauthenticated calls unless the app opted in. */
   async function allowed(request: Request): Promise<boolean> {
-    if (options.auth) return !!(await options.auth(request));
+    if (options.auth) {
+      try {
+        return !!(await options.auth(request));
+      } catch (e) {
+        if (e instanceof Response || e instanceof VoiceRefusal) throw e; // the app's own answer
+        report("voice.auth", e);
+        return false; // a broken auth check refuses, it never lets a call through
+      }
+    }
     if (options.allowAnonymous || env.NODE_ENV !== "production") return true;
     if (!warned) {
       warned = true;

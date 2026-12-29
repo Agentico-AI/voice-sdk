@@ -100,6 +100,8 @@ export function changesChoice(step: Step, control: Control): boolean {
 export interface SafetyOptions {
   /** Names or data-testids the developer says are safe despite a risk word (not pay or delete words). */
   trust?: string[];
+  /** Extra words that mean "ask first" in this app. */
+  riskWords?: string[];
 }
 
 /** Does this step need the user's yes first? */
@@ -116,7 +118,11 @@ export function assess(step: Step, control: Control | undefined, options: Safety
   if (!control) return step.action === "tool" || step.action === "command" ? "confirm" : "safe";
 
   const text = `${control.name} ${control.testId ?? ""} ${control.hint ?? ""} ${contextText(control.el)}`;
-  const risk = riskOfText(text);
+  let risk = riskOfText(text);
+  if (risk === "safe" && options.riskWords?.length) {
+    const n = ` ${normalise(text)} `;
+    if (options.riskWords.some((w) => normalise(w) && n.includes(` ${normalise(w)} `))) risk = "confirm";
+  }
   if (risk === "always") return "always";
   if (control.riskMark === "high") return "confirm";
   const trusted = !!options.trust?.some((t) => normalise(t) === normalise(control.name) || (control.testId != null && t === control.testId));
