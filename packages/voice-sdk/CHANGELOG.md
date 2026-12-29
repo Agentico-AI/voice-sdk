@@ -1,5 +1,11 @@
 # @agentico-ai/voice-sdk
 
+## 0.1.0-beta.11
+
+### Patch Changes
+
+- [#29](https://github.com/Agentico-AI/voice-sdk/pull/29) [`64a692a`](https://github.com/Agentico-AI/voice-sdk/commit/64a692a0d89a1b06ad1d4a1e8c64bc4205c852e0) Thanks [@roblineker](https://github.com/roblineker)! - Quiet mode (`feedback: "sounds"`) no longer reads out the model's summary ("Opening the brand page."). It plays the ding or dull tone and shows the summary in the panel. Only answers the user asked for (a command's say(), a read-only tool's reply such as what's due) and confirm questions are spoken.
+
 ## 0.1.0-beta.10
 
 ### Patch Changes
