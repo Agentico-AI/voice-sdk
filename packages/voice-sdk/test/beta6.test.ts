@@ -185,3 +185,41 @@ describe("a dropdown that swaps its trigger on first open", () => {
     expect(document.querySelector("[role=combobox]")!.textContent).toBe("Company");
   });
 });
+
+describe("from the Agentico admin trial", () => {
+  it("beforeStep can skip a step or stop with the app's own message", async () => {
+    document.body.innerHTML = `<button type="button">Generate concepts</button>`;
+    let clicks = 0;
+    document.querySelector("button")!.addEventListener("click", () => clicks++);
+    nav = createVoice({ speech: "none", planner: "local", agent: { settleMs: 1 }, beforeStep: () => "Voice can't do that here." });
+    expect(await nav.run("click generate concepts")).toContain("Voice can't do that here.");
+    nav.destroy();
+    nav = createVoice({ speech: "none", planner: "local", agent: { settleMs: 1 }, beforeStep: () => false });
+    expect(await nav.run("click generate concepts")).toBe("OK, I didn't do that.");
+    expect(clicks).toBe(0);
+  });
+
+  it("asks before an Email button", async () => {
+    const { riskOfText } = await import("../src/safety");
+    expect(riskOfText("Email client")).toBe("confirm");
+  });
+
+  it("a tool can open a same-site page, never another site", async () => {
+    const opened: string[] = [];
+    const tool = (open: string) => (async (url: string) => (String(url).endsWith("/plan") ? Response.json({ steps: [{ action: "tool", name: "find", readOnly: true }] }) : String(url).endsWith("/tool") ? Response.json({ open }) : Response.json({ speech: true, plan: true, tools: true }))) as unknown as typeof fetch;
+    document.body.innerHTML = "<h1>Admin</h1>";
+    nav = createVoice({ speech: "gateway", speakBack: false, ui: false, planner: "model", tools: "read", navigate: (p) => opened.push(p), fetch: tool("/admin/clients/42") });
+    await nav.run("open the client called Acme");
+    nav.destroy();
+    nav = createVoice({ speech: "gateway", speakBack: false, ui: false, planner: "model", tools: "read", navigate: (p) => opened.push(p), fetch: tool("//evil.example") });
+    await nav.run("open the client called Acme");
+    expect(opened).toEqual(["/admin/clients/42"]);
+  });
+
+  it("the server only passes on a same-site path", async () => {
+    const tools = { listTools: () => [{ name: "find", description: "Find", readOnly: true }], callTool: vi.fn(async () => ({ open: "https://evil.example/x" })) };
+    const { POST } = voiceRoutes({ configured: () => true, tools });
+    const res = await POST(new Request("http://x/api/voice/tool", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "find", args: {}, confirmed: false }) }));
+    expect((await res.json()).open).toBeUndefined();
+  });
+});

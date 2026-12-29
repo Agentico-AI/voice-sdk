@@ -4,7 +4,7 @@ export default defineConfig([
   {
     // splitting keeps the React launcher small: the core is a separate chunk loaded by import() on first press.
     entry: ["src/index.ts", "src/auto.ts", "src/react.tsx", "src/next.ts"],
-    format: ["esm"],
+    format: ["esm", "cjs"],
     dts: true,
     clean: true,
     splitting: true,

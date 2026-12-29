@@ -14,7 +14,7 @@ const ALWAYS = [
   "place order", "order now", "subscribe", "upgrade plan", "transfer", "withdraw", "refund", "charge",
 ];
 const RISKY = [
-  "remove", "removing", "send", "sending", "submit", "submitting", "publish", "publishing", "post", "posting",
+  "remove", "removing", "send", "sending", "email", "emailing", "resend", "submit", "submitting", "publish", "publishing", "post", "posting",
   "share", "sharing", "invite", "inviting", "archive", "archiving", "cancel subscription", "unsubscribe",
   "sign out", "log out", "logout", "deactivate", "disconnect", "revoke", "reset", "overwrite", "replace all",
   "go live", "deploy", "approve", "reject", "accept",
