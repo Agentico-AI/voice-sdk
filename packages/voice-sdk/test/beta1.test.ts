@@ -84,7 +84,7 @@ describe("server hooks", () => {
 });
 
 const planReq = (extra: Record<string, unknown> = {}) =>
-  new Request("http://x/api/voice/plan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ utterance: "add the domain", page: { title: "Domains", path: "/v/1" }, controls: "", commands: [{ id: "due", label: "What's due", phrases: ["what's due"] }], ...extra }) });
+  new Request("http://x/api/voice/plan", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ utterance: "add the domain", page: { title: "Domains", path: "/v/1" }, controls: "", commands: [{ id: "due", label: "What's due", phrases: ["what's due"] }], tools: "all", ...extra }) });
 const fakePlan = (steps: unknown[]) => ({ generateText: (async () => ({ output: { steps }, usage: {} })) as never });
 
 describe("beta.3 hooks", () => {

@@ -264,11 +264,19 @@ export interface ModelPlanRequest {
   page: { title: string; path: string };
   controls: string;
   commands: { id: string; label?: string; phrases: string[] }[];
+  /** Which of the server's tools the planner may use. Default "none": only what's on the page. */
+  tools?: ToolUse;
+  /** Steps already done for this request, when planning again after the page changed. */
+  done?: string[];
 }
+
+export type ToolUse = "none" | "read" | "all";
 
 export interface ModelPlanResponse {
   steps: { action: Step["action"]; id?: number; value?: string; name?: string; args?: Record<string, unknown>; label?: string; question?: string; meta?: unknown; readOnly?: boolean }[];
   say?: string;
+  /** True when more steps are needed once the page has changed, e.g. after a dialog opens. */
+  more?: boolean;
 }
 
 /** Ask the server's model for a plan. Only the trimmed control list leaves the page. */
@@ -294,12 +302,15 @@ export async function planWithModel(
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
   beforePlan?: BeforePlan,
-): Promise<Plan & { say?: string }> {
+  extra: { tools?: ToolUse; done?: string[] } = {},
+): Promise<Plan & { say?: string; more?: boolean }> {
   let body: ModelPlanRequest = {
     utterance,
     page: { title: snap.title, path: (() => { try { return new URL(snap.url).pathname; } catch { return ""; } })() },
     controls: snap.text,
     commands: commands.map((c) => ({ id: c.id, label: c.label, phrases: c.phrases })),
+    tools: extra.tools ?? "none",
+    ...(extra.done?.length ? { done: extra.done } : {}),
   };
   if (beforePlan) {
     let changed: Awaited<ReturnType<BeforePlan>>;
@@ -324,5 +335,5 @@ export async function planWithModel(
     if (s.id != null && !control) continue; // the model named something that isn't there
     steps.push({ action: s.action, id: s.id, ref: control?.el, target: control?.label, value: s.value, name: s.name, args: s.args, label: s.label, question: s.question, meta: s.meta, readOnly: s.readOnly });
   }
-  return { steps, confidence: steps.length ? 0.9 : 0, source: "model", say: data.say };
+  return { steps, confidence: steps.length ? 0.9 : 0, source: "model", say: data.say, more: data.more === true };
 }

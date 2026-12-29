@@ -56,6 +56,17 @@ function contextText(el: Element): string {
   return bits.join(" ");
 }
 
+const SUBMIT_WORDS = /^(?:add|create|save|confirm|apply|update|submit|send|done|finish|ok|okay)\b/;
+
+/** A submit button, or one whose name starts with a finishing word, inside a dialog or sheet. */
+export function isDialogSubmit(el: Element, name: string): boolean {
+  if (!el.closest("dialog,[role=dialog],[role=alertdialog]")) return false;
+  if (el.matches("button[type=submit],input[type=submit],input[type=image]")) return true;
+  // A plain <button> in a form submits by default.
+  if (el.matches("button:not([type])") && (el as HTMLButtonElement).form) return true;
+  return SUBMIT_WORDS.test(normalise(name));
+}
+
 export interface SafetyOptions {
   /** Names or data-testids the developer says are safe despite a risk word (not pay or delete words). */
   trust?: string[];
@@ -78,13 +89,10 @@ export function assess(step: Step, control: Control | undefined, options: Safety
   const risk = riskOfText(text);
   if (risk === "always") return "always";
   if (control.riskMark === "high") return "confirm";
-  if (risk === "confirm") {
-    const trusted = options.trust?.some((t) => {
-      const n = normalise(t);
-      return n === normalise(control.name) || (control.testId != null && t === control.testId);
-    });
-    return trusted ? "safe" : "confirm";
-  }
+  const trusted = !!options.trust?.some((t) => normalise(t) === normalise(control.name) || (control.testId != null && t === control.testId));
+  if (risk === "confirm") return trusted ? "safe" : "confirm";
+  // The button that finishes a dialog ("Add", "Save", "Create") makes the change, so it needs a yes.
+  if (step.action === "click" && !trusted && isDialogSubmit(control.el, control.name)) return "confirm";
   // Checking a box is usually harmless, but a "I agree" box gates contracts.
   if ((step.action === "check" || step.action === "uncheck") && /\b(agree|terms|consent|authori[sz]e)\b/.test(normalise(control.name))) return "confirm";
   return "safe";

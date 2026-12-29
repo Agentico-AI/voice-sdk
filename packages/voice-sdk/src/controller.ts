@@ -1,7 +1,7 @@
 import { perform, settle, StepError } from "./executor";
 import { Overlay } from "./overlay";
 import { Chimes } from "./sounds";
-import { matchCommand, planLocal, planWithModel, PlanError, resolve, type BeforePlan, type ResolveContext } from "./planner";
+import { matchCommand, planLocal, planWithModel, PlanError, resolve, type BeforePlan, type ResolveContext, type ToolUse } from "./planner";
 import { assess, riskOfText } from "./safety";
 import { accessibleName, snapshot, visibleText } from "./snapshot";
 import { BrowserEar, BrowserVoice, browserSpeechSupport, FallbackVoice, GatewayEar, GatewayVoice, SpeechFailure, type Ear, type EarHandlers, type Voice } from "./speech";
@@ -63,6 +63,13 @@ export interface VoiceOptions {
    * with (said to the user), or false for a default refusal.
    */
   beforePlan?: BeforePlan;
+  /**
+   * Let the model use the server's tools. Default false: voice only does what's on screen.
+   * "read" allows read-only tools (e.g. "what's due"), true allows all of them (each change is confirmed).
+   */
+  tools?: boolean | "read";
+  /** Check or change the whole reply before it is spoken. Return false to stay quiet. */
+  beforeSpeak?: (text: string) => string | false | void;
   /**
    * What the button does. "handsfree" (default): press to turn voice on, and it listens until
    * you turn it off, ending each turn when you go quiet. "push": hold it while you talk.
@@ -157,6 +164,8 @@ const STOP = /^(?:stop|cancel|quiet|be quiet|shut up|enough|never mind|nevermind
 const MIC_OFF = /^(?:stop listening|turn off (?:the )?(?:mic|microphone|voice)|mic off|goodbye|bye|that s all|thats all|close voice)$/;
 
 const DECLINED = "OK, I didn't do that.";
+/** Most times one request is planned: the first plan plus up to two more after the page changes. */
+const MAX_ROUNDS = 3;
 
 /** The app's own fixes for words the speech model mishears. */
 function applyCorrections(text: string, corrections: VoiceOptions["corrections"]): string {
@@ -573,15 +582,28 @@ export class VoiceController {
   }
 
   /** Speak without replacing the panel's message. */
-  private async speakOnly(text: string): Promise<void> {
+  /** The reply as the app wants it spoken, or "" for nothing. */
+  private speakable(text: string): string {
+    if (!text || !this.options.beforeSpeak) return text;
+    try {
+      const out = this.options.beforeSpeak(text);
+      return out === false ? "" : typeof out === "string" ? out : text;
+    } catch {
+      return "";
+    }
+  }
+
+  private async speakOnly(raw: string): Promise<void> {
+    const text = this.speakable(raw);
     if (!text || !this.voice) return;
     this.setState("speaking");
     this.earSpeaking();
     await this.voice.speak(text).catch(() => false);
   }
 
-  private async say(text: string): Promise<void> {
-    this.overlay?.setMessage(text);
+  private async say(raw: string): Promise<void> {
+    this.overlay?.setMessage(raw);
+    const text = this.speakable(raw);
     if (!text || !this.voice) return;
     const token = this.runToken;
     this.setState("speaking");
@@ -673,7 +695,7 @@ export class VoiceController {
     const agent = this.options.agent === false ? undefined : (this.options.agent ?? {});
     const snapOpts = { root: this.options.root, allow: agent?.allow, deny: agent?.deny };
     const snap = snapshot(snapOpts);
-    let plan: Plan & { say?: string } = agent
+    let plan: Plan & { say?: string; more?: boolean } = agent
       ? planLocal({ utterance, snapshot: snap, commands: this.commands, maxSteps: agent.maxSteps })
       : (() => {
           const m = matchCommand(utterance, this.commands);
@@ -684,8 +706,8 @@ export class VoiceController {
     let serverSays: string | undefined;
     if (wantModel && agent && this.options.speech !== "none" && (this.options.planner === "model" || (await this.gatewayStatus()))) {
       try {
-        const modelPlan = await planWithModel(this.options.endpoint, utterance, snap, this.commands, this.fetcher(), undefined, this.options.beforePlan);
-        if (modelPlan.steps.length && modelPlan.confidence >= plan.confidence) plan = modelPlan;
+        const modelPlan = await planWithModel(this.options.endpoint, utterance, snap, this.commands, this.fetcher(), undefined, this.options.beforePlan, { tools: this.toolUse });
+        if (modelPlan.steps.length && (this.options.planner === "model" || modelPlan.confidence >= plan.confidence)) plan = modelPlan;
         else if (!modelPlan.steps.length) serverSays = modelPlan.say;
       } catch (e) {
         if (e instanceof PlanError) serverSays = e.message; // keep the local plan, but say why the server didn't help
@@ -709,32 +731,57 @@ export class VoiceController {
     let failedStep = false;
     this.answers = [];
     this.setState("acting");
-    const steps = plan.steps.slice(0, agent?.maxSteps ?? 8);
-    for (let i = 0; i < steps.length; i++) {
-      if (token !== this.runToken) return "";
-      const step = steps[i]!;
-      try {
-        const desc = await this.runStep(step, i, ctx, snapOpts, agent, live);
-        if (desc === null) {
-          stopped = DECLINED;
+    const maxSteps = agent?.maxSteps ?? 8;
+    const steps: Step[] = [];
+    let says = plan.say;
+    // A request like "add domain example.com" opens a dialog first, then fills it: plan again on the new page.
+    for (let round = 0; ; round++) {
+      const batch = plan.steps.slice(0, Math.max(0, maxSteps - steps.length));
+      for (const step of batch) {
+        if (token !== this.runToken) return "";
+        const i = steps.length;
+        steps.push(step);
+        try {
+          const desc = await this.runStep(step, i, ctx, snapOpts, agent, live);
+          if (desc === null) {
+            stopped = DECLINED;
+            break;
+          }
+          if (desc) done.push(desc);
+        } catch (e) {
+          stopped = e instanceof StepError ? e.message : e instanceof Error ? e.message : "Something went wrong.";
+          failedStep = true;
+          this.fail(stopped, e instanceof StepError ? e.code : "step_failed");
           break;
         }
-        if (desc) done.push(desc);
+        if (token !== this.runToken) return "";
+        this.setState("acting");
+        await settle(document, agent?.settleMs ?? 120);
+      }
+      if (stopped || !plan.more || round >= MAX_ROUNDS - 1 || steps.length >= maxSteps) break;
+      this.setState("thinking");
+      await settle(document, Math.max(agent?.settleMs ?? 120, 250)); // let the dialog finish opening
+      if (token !== this.runToken) return "";
+      try {
+        plan = await planWithModel(this.options.endpoint, utterance, snapshot(snapOpts), this.commands, this.fetcher(), undefined, this.options.beforePlan, { tools: this.toolUse, done: steps.map((s) => [s.action, s.target ?? s.name, s.value != null ? `"${s.value}"` : ""].filter(Boolean).join(" ")) });
       } catch (e) {
-        stopped = e instanceof StepError ? e.message : e instanceof Error ? e.message : "Something went wrong.";
-        failedStep = true;
-        this.fail(stopped, e instanceof StepError ? e.code : "step_failed");
+        stopped = e instanceof PlanError ? e.message : "I couldn't work out the rest.";
         break;
       }
       if (token !== this.runToken) return "";
+      if (plan.say) says = says ? `${says} ${plan.say}` : plan.say;
+      if (!plan.steps.length) {
+        if (!plan.say) stopped = "I couldn't work out the rest.";
+        break;
+      }
+      this.emit("plan", plan);
       this.setState("acting");
-      await settle(document, agent?.settleMs ?? 120);
     }
     this.overlay?.highlight(undefined);
     if (token !== this.runToken) return "";
 
     if (plan.unresolved?.length && !stopped) stopped = `I couldn't work out "${plan.unresolved[0]}".`;
-    const said = readBack(done, stopped, plan.say);
+    const said = readBack(done, stopped, says);
     this.emit("done", { said, steps });
     if (this.sounds) {
       if (!stopped) this.chimes.play("ok");
@@ -742,11 +789,16 @@ export class VoiceController {
     }
     if (this.options.feedback === "sounds") {
       this.overlay?.setMessage(said, !!stopped && stopped !== DECLINED);
-      const answer = [...this.answers, plan.say].filter(Boolean).join(" ");
+      const answer = [...this.answers, says].filter(Boolean).join(" ");
       if (answer) await this.speakOnly(answer);
     } else await this.say(said);
     if (token === this.runToken) this.listenAgain();
     return said;
+  }
+
+  private get toolUse(): ToolUse {
+    const t = this.options.tools;
+    return t === true ? "all" : t === "read" ? "read" : "none";
   }
 
   /** Returns a description, "" for nothing to say, or null when the user said no. */
