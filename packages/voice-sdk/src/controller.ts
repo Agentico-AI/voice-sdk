@@ -1,6 +1,6 @@
 import { perform, settle, StepError } from "./executor";
 import { Overlay } from "./overlay";
-import { matchCommand, planLocal, planWithModel, resolve, type ResolveContext } from "./planner";
+import { matchCommand, planLocal, planWithModel, PlanError, resolve, type ModelPlanRequest, type ResolveContext } from "./planner";
 import { assess, riskOfText } from "./safety";
 import { accessibleName, snapshot, visibleText } from "./snapshot";
 import { BrowserEar, BrowserVoice, browserSpeechSupport, FallbackVoice, GatewayEar, GatewayVoice, SpeechFailure, type Ear, type EarHandlers, type Voice } from "./speech";
@@ -34,6 +34,11 @@ export interface VoiceOptions {
   fetch?: typeof fetch;
   /** Where to look for controls. Default the whole document. */
   root?: ParentNode;
+  /**
+   * Check or trim what goes to the server's planner, in the browser. Return a changed request,
+   * or false to skip the model plan. The page reader already clips names and values.
+   */
+  beforePlan?: (request: ModelPlanRequest) => ModelPlanRequest | false | void | Promise<ModelPlanRequest | false | void>;
   /**
    * What the button does. "handsfree" (default): press to turn voice on, and it listens until
    * you turn it off, ending each turn when you go quiet. "push": hold it while you talk.
@@ -601,19 +606,21 @@ export class VoiceController {
         })();
 
     const wantModel = this.options.planner === "model" || (this.options.planner === "auto" && plan.confidence < 0.8);
+    let serverSays: string | undefined;
     if (wantModel && agent && this.options.speech !== "none" && (this.options.planner === "model" || (await this.gatewayStatus()))) {
       try {
-        const modelPlan = await planWithModel(this.options.endpoint, utterance, snap, this.commands, this.fetcher());
+        const modelPlan = await planWithModel(this.options.endpoint, utterance, snap, this.commands, this.fetcher(), undefined, this.options.beforePlan);
         if (modelPlan.steps.length && modelPlan.confidence >= plan.confidence) plan = modelPlan;
-      } catch {
-        /* keep the local plan */
+        else if (!modelPlan.steps.length) serverSays = modelPlan.say;
+      } catch (e) {
+        if (e instanceof PlanError) serverSays = e.message; // keep the local plan, but say why the server didn't help
       }
     }
     if (token !== this.runToken) return "";
     this.emit("plan", plan);
 
     if (!plan.steps.length) {
-      const msg = plan.unresolved?.length ? `Sorry, I couldn't find how to "${plan.unresolved[0]}" on this page.` : "Sorry, I didn't get that.";
+      const msg = serverSays ?? (plan.unresolved?.length ? `Sorry, I couldn't find how to "${plan.unresolved[0]}" on this page.` : "Sorry, I didn't get that.");
       this.fail(msg, "no_plan");
       await this.say(msg);
       if (token === this.runToken) this.listenAgain();
@@ -674,10 +681,11 @@ export class VoiceController {
     }
     if (step.action === "tool") {
       this.emit("step", { step, index });
-      const readOnly = this.options.readOnlyTools?.includes(step.name ?? "");
-      if (!readOnly && !(await this.ask(`Run ${step.name}${describeArgs(step.args)}?`, step))) return null;
+      const readOnly = step.readOnly === true || !!this.options.readOnlyTools?.includes(step.name ?? "");
+      const question = step.question ?? `${step.label ?? `Run ${step.name}`}${describeArgs(step.args)}?`;
+      if (!readOnly && !(await this.ask(question, step))) return null;
       if (!live()) return "";
-      const res = await this.fetcher()(`${this.options.endpoint}/tool`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: step.name, args: step.args ?? {}, confirmed: !readOnly }) });
+      const res = await this.fetcher()(`${this.options.endpoint}/tool`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: step.name, args: step.args ?? {}, confirmed: !readOnly, meta: step.meta }) });
       const data = (await res.json().catch(() => ({}))) as { say?: string; error?: string };
       if (!res.ok) throw new StepError(data.error ?? `${step.name} didn't work.`, "tool_failed");
       return data.say ?? `done: ${step.name}`;

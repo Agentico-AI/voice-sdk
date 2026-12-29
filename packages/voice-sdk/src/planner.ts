@@ -267,11 +267,22 @@ export interface ModelPlanRequest {
 }
 
 export interface ModelPlanResponse {
-  steps: { action: Step["action"]; id?: number; value?: string; name?: string; args?: Record<string, unknown> }[];
+  steps: { action: Step["action"]; id?: number; value?: string; name?: string; args?: Record<string, unknown>; label?: string; question?: string; meta?: unknown; readOnly?: boolean }[];
   say?: string;
 }
 
 /** Ask the server's model for a plan. Only the trimmed control list leaves the page. */
+/** The server refused or failed to plan. message is the server's own error, safe to show. */
+export class PlanError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "PlanError";
+  }
+}
+
 export async function planWithModel(
   endpoint: string,
   utterance: string,
@@ -279,21 +290,30 @@ export async function planWithModel(
   commands: Command[],
   fetchImpl: typeof fetch = fetch,
   signal?: AbortSignal,
+  beforePlan?: (request: ModelPlanRequest) => ModelPlanRequest | false | void | Promise<ModelPlanRequest | false | void>,
 ): Promise<Plan & { say?: string }> {
-  const body: ModelPlanRequest = {
+  let body: ModelPlanRequest = {
     utterance,
     page: { title: snap.title, path: (() => { try { return new URL(snap.url).pathname; } catch { return ""; } })() },
     controls: snap.text,
     commands: commands.map((c) => ({ id: c.id, label: c.label, phrases: c.phrases })),
   };
+  if (beforePlan) {
+    const changed = await beforePlan(body);
+    if (changed === false) return { steps: [], confidence: 0, source: "model" };
+    if (changed) body = changed;
+  }
   const res = await fetchImpl(`${endpoint.replace(/\/$/, "")}/plan`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
-  if (!res.ok) throw new Error(`plan ${res.status}`);
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new PlanError(data.error ?? `Couldn't work that out (${res.status}).`, res.status);
+  }
   const data = (await res.json()) as ModelPlanResponse;
   const steps: Step[] = [];
   for (const s of data.steps ?? []) {
     const control = s.id != null ? snap.controls.find((c) => c.id === s.id) : undefined;
     if (s.id != null && !control) continue; // the model named something that isn't there
-    steps.push({ action: s.action, id: s.id, ref: control?.el, target: control?.label, value: s.value, name: s.name, args: s.args });
+    steps.push({ action: s.action, id: s.id, ref: control?.el, target: control?.label, value: s.value, name: s.name, args: s.args, label: s.label, question: s.question, meta: s.meta, readOnly: s.readOnly });
   }
   return { steps, confidence: steps.length ? 0.9 : 0, source: "model", say: data.say };
 }

@@ -40,6 +40,8 @@ const usesGateway = (m: unknown) => typeof m === "string";
 
 export interface ToolInfo {
   name: string;
+  /** A friendly name for the confirm question, e.g. "Add a domain". Default: the name. */
+  label?: string;
   description: string;
   /** Read-only tools run without a confirm. Everything else must be confirmed by the user. */
   readOnly?: boolean;
@@ -50,8 +52,28 @@ export interface ToolInfo {
 /** Your action layer, e.g. thin wrappers over your MCP tools, called as the signed-in user. */
 export interface ToolExecutor {
   listTools(request: Request): ToolInfo[] | Promise<ToolInfo[]>;
-  callTool(name: string, args: Record<string, unknown>, request: Request): Promise<{ say?: string; result?: unknown }>;
+  /**
+   * Optional. Runs on the server for each tool step the model plans, before the user is asked.
+   * Resolve names to exact records here, and return the question to ask ("Add harbourkite.com.au
+   * to Harbour Kite Co?") plus any meta (e.g. a signed proposal) that comes back with the call.
+   * Return a VoiceRefusal, or throw one, to drop the step with a message.
+   */
+  prepare?(name: string, args: Record<string, unknown>, request: Request): ToolPrepared | VoiceRefusal | Promise<ToolPrepared | VoiceRefusal>;
+  /** meta is whatever prepare returned. Treat it as untrusted input: verify a signature, don't trust it as-is. */
+  callTool(name: string, args: Record<string, unknown>, request: Request, extra?: { meta?: unknown }): Promise<{ say?: string; result?: unknown }>;
 }
+
+export interface ToolPrepared {
+  /** Replace the args, e.g. with resolved ids. */
+  args?: Record<string, unknown>;
+  /** The exact confirm question to ask. */
+  question?: string;
+  /** Sent back to callTool with the confirmed call. */
+  meta?: unknown;
+}
+
+/** What reserve returns: a ticket to record usage on, or a refusal. */
+export type Reservation = void | { record?: (usage: unknown) => void | Promise<void>; fail?: (error: unknown) => void | Promise<void> } | { status: number; error: string };
 
 /** Throw from a hook to refuse with your own message and status, e.g. new VoiceRefusal("You've used today's voice allowance.", 429). */
 export class VoiceRefusal extends Error {
@@ -83,9 +105,18 @@ export interface VoiceRouteOptions {
    * Check text before it goes to a provider. Throw (or return a string error) to refuse,
    * e.g. when it holds a secret. Never log it.
    */
-  beforeSend?: (text: string, kind: "speak" | "plan" | "page") => void | string | Promise<void | string>;
-  /** Reserve usage before a paid call; return { record } to attach usage afterwards. Throw to refuse. */
-  reserve?: (kind: VoiceAction, request: Request) => void | { record?: (usage: unknown) => void | Promise<void> } | Promise<void | { record?: (usage: unknown) => void | Promise<void> }>;
+  beforeSend?: (text: string, kind: "speak" | "plan" | "page" | "commands") => void | string | Promise<void | string>;
+  /**
+   * Reserve usage before a paid call. Return { record } to attach usage afterwards and { fail }
+   * to hear when the call failed after the reservation. Return { status, error } (or throw a
+   * VoiceRefusal) to refuse with your own message.
+   */
+  reserve?: (kind: VoiceAction, request: Request) => Reservation | Promise<Reservation>;
+  /**
+   * Extra settings for the planning call, spread into generateText, e.g. { temperature: 0 } or
+   * a reasoning setting. model, system, prompt and output can't be overridden.
+   */
+  planSettings?: Record<string, unknown>;
   /** Is speech set up? Default: every model is a provider model, or an AI Gateway key or Vercel OIDC token is present. */
   configured?: () => boolean;
   maxAudioBytes?: number;
@@ -237,7 +268,24 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     return false;
   }
 
-  async function refuse(text: string, kind: "speak" | "plan" | "page"): Promise<string | undefined> {
+  /** Reserve, or answer with the host's refusal. */
+  async function reserveFor(kind: VoiceAction, request: Request): Promise<Exclude<Reservation, { status: number }> | Response> {
+    const r = await options.reserve?.(kind, request);
+    if (r && "error" in r && typeof r.status === "number") return json({ error: r.error }, r.status);
+    return r as Exclude<Reservation, { status: number }>;
+  }
+
+  /** Run a paid call; tell the reservation if it fails. */
+  async function paid<T>(usage: Exclude<Reservation, { status: number }>, call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (e) {
+      await Promise.resolve(usage?.fail?.(e)).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  async function refuse(text: string, kind: "speak" | "plan" | "page" | "commands"): Promise<string | undefined> {
     if (!options.beforeSend) return undefined;
     try {
       const r = await options.beforeSend(text, kind);
@@ -253,8 +301,9 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     const audio = await readLimited(request, maxAudio);
     if (audio.byteLength === 0) return json({ error: "No audio received." }, 400);
     if (audio.byteLength > maxAudio) return json({ error: "That recording is too long. Keep it under a minute." }, 413);
-    const usage = await options.reserve?.("transcribe", request);
-    const result = await ai.transcribe({ model: models.stt, audio, abortSignal: AbortSignal.timeout(timeoutMs), providerOptions: options.providerOptions?.transcribe as never });
+    const usage = await reserveFor("transcribe", request);
+    if (usage instanceof Response) return usage;
+    const result = await paid(usage, () => ai.transcribe({ model: models.stt, audio, abortSignal: AbortSignal.timeout(timeoutMs), providerOptions: options.providerOptions?.transcribe as never }));
     await usage?.record?.({ seconds: result.durationInSeconds });
     const text = cleanTranscript(result.text);
     if (!text) return json({ error: "Didn't catch that. Try again, a little closer to the mic." }, 422);
@@ -264,11 +313,13 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
   async function doSpeak(request: Request): Promise<Response> {
     const body = z.object({ text: z.string().min(1).max(20_000) }).safeParse(await readJson(request, maxJson));
     if (!body.success) return json({ error: "Nothing to read out." }, 400);
-    const text = body.data.text.slice(0, maxSpeak);
-    const refused = await refuse(text, "speak");
+    // Check the whole text, then cut it to length.
+    const refused = await refuse(body.data.text, "speak");
     if (refused) return json({ error: refused }, 422);
-    const usage = await options.reserve?.("speak", request);
-    const speech = await ai.generateSpeech({ model: models.tts, voice: models.voice, text, abortSignal: AbortSignal.timeout(timeoutMs), providerOptions: options.providerOptions?.speech as never });
+    const text = body.data.text.slice(0, maxSpeak);
+    const usage = await reserveFor("speak", request);
+    if (usage instanceof Response) return usage;
+    const speech = await paid(usage, () => ai.generateSpeech({ model: models.tts, voice: models.voice, text, abortSignal: AbortSignal.timeout(timeoutMs), providerOptions: options.providerOptions?.speech as never }));
     await usage?.record?.({ characters: text.length });
     return new Response(new Blob([new Uint8Array(speech.audio.uint8Array)]), { headers: { "content-type": speech.audio.mediaType || "audio/mpeg", "cache-control": "no-store" } });
   }
@@ -277,7 +328,9 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     const parsed = PlanRequest.safeParse(await readJson(request, maxJson));
     if (!parsed.success) return json({ error: "Bad plan request." }, 400);
     const { utterance, page, controls, commands } = parsed.data;
-    const refused = (await refuse(utterance, "plan")) ?? (await refuse(controls, "page"));
+    // Everything that goes into the prompt is checked: the utterance, the page and the app's commands.
+    const commandText = commands.map((c) => [c.id, c.label, ...c.phrases].filter(Boolean).join(" | ")).join("\n");
+    const refused = (await refuse(utterance, "plan")) ?? (await refuse(`${page.title}\n${page.path}\n${controls}`, "page")) ?? (commandText ? await refuse(commandText, "commands") : undefined);
     if (refused) return json({ error: refused }, 422);
     const tools = options.tools ? await options.tools.listTools(request) : [];
     const prompt = [
@@ -289,8 +342,10 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     ]
       .filter(Boolean)
       .join("\n\n");
-    const usage = await options.reserve?.("plan", request);
-    const result = await ai.generateText({
+    const usage = await reserveFor("plan", request);
+    if (usage instanceof Response) return usage;
+    const result = await paid(usage, () => ai.generateText({
+      ...(options.planSettings as object),
       model: models.plan,
       system: SYSTEM,
       prompt,
@@ -298,17 +353,44 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
       maxOutputTokens: options.maxOutputTokens ?? 800,
       abortSignal: AbortSignal.timeout(timeoutMs),
       providerOptions: options.providerOptions?.plan as never,
-    });
+    }));
     await usage?.record?.(result.usage);
     const plan = result.output as z.infer<typeof PLAN>;
-    // Keep only tools that exist.
-    plan.steps = plan.steps.filter((s) => s.action !== "tool" || tools.some((t) => t.name === s.name));
-    return json(plan);
+    // Keep only tools that exist, and let the host resolve each one before the user is asked.
+    const steps: Record<string, unknown>[] = [];
+    let say = plan.say;
+    for (const s of plan.steps) {
+      if (s.action !== "tool") {
+        steps.push(s);
+        continue;
+      }
+      const tool = tools.find((t) => t.name === s.name);
+      if (!tool) continue;
+      const step: Record<string, unknown> = { ...s, label: tool.label, readOnly: tool.readOnly || undefined };
+      if (options.tools?.prepare) {
+        let prepared: ToolPrepared | VoiceRefusal;
+        try {
+          prepared = await options.tools.prepare(tool.name, s.args ?? {}, request);
+        } catch (e) {
+          if (!(e instanceof VoiceRefusal)) throw e;
+          prepared = e;
+        }
+        if (prepared instanceof VoiceRefusal) {
+          say = prepared.message;
+          break; // later steps may depend on this one
+        }
+        if (prepared.args) step.args = prepared.args;
+        if (prepared.question) step.question = prepared.question;
+        if (prepared.meta !== undefined) step.meta = prepared.meta;
+      }
+      steps.push(step);
+    }
+    return json({ steps, say });
   }
 
   async function doTool(request: Request): Promise<Response> {
     if (!options.tools) return json({ error: "No tools here." }, 404);
-    const body = z.object({ name: z.string().max(100), args: z.record(z.string(), z.unknown()).default({}), confirmed: z.boolean().optional() }).safeParse(await readJson(request, maxJson));
+    const body = z.object({ name: z.string().max(100), args: z.record(z.string(), z.unknown()).default({}), confirmed: z.boolean().optional(), meta: z.unknown().optional() }).safeParse(await readJson(request, maxJson));
     if (!body.success) return json({ error: "Bad tool call." }, 400);
     const tools = await options.tools.listTools(request);
     const tool = tools.find((t) => t.name === body.data.name);
@@ -318,7 +400,7 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     if (!tool.readOnly && body.data.confirmed !== true) return json({ error: "That needs your OK first." }, 409);
     const checked = checkArgs(body.data.args, tool.inputSchema);
     if ("error" in checked) return json({ error: checked.error }, 400);
-    const out = await options.tools.callTool(tool.name, checked.args, request);
+    const out = await options.tools.callTool(tool.name, checked.args, request, { meta: body.data.meta });
     return json({ say: out.say, result: out.result });
   }
 
