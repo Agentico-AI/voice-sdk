@@ -117,6 +117,8 @@ export interface VoiceRouteOptions {
   /** Passed to the AI SDK, e.g. { gateway: { zeroDataRetention: true, order: [...] } }. */
   providerOptions?: { plan?: Record<string, Record<string, unknown>>; speech?: Record<string, Record<string, unknown>>; transcribe?: Record<string, Record<string, unknown>> };
   tools?: ToolExecutor;
+  /** Read VOICE_STT_MODEL, VOICE_TTS_MODEL, VOICE_TTS_VOICE and VOICE_PLAN_MODEL as defaults. Default true. */
+  useEnv?: boolean;
   /**
    * Check text before it goes to a provider. Throw (or return a string error) to refuse,
    * e.g. when it holds a secret. Never log it.
@@ -277,7 +279,9 @@ function actionFrom(request: Request, params?: Record<string, unknown>): string 
 
 export function voiceRoutes(options: VoiceRouteOptions = {}) {
   const models: VoiceModels = { ...DEFAULT_MODELS, ...options.models };
-  const env = typeof process !== "undefined" ? process.env : ({} as Record<string, string | undefined>);
+  const processEnv = typeof process !== "undefined" ? process.env : ({} as Record<string, string | undefined>);
+  // useEnv: false ignores VOICE_STT_MODEL, VOICE_TTS_MODEL, VOICE_TTS_VOICE and VOICE_PLAN_MODEL.
+  const env = options.useEnv === false ? ({ NODE_ENV: processEnv.NODE_ENV } as Record<string, string | undefined>) : processEnv;
   // Env overrides only fill in models the app didn't set, so the app's own config always wins.
   if (env.VOICE_STT_MODEL && !options.models?.stt) models.stt = env.VOICE_STT_MODEL;
   if (env.VOICE_TTS_MODEL && !options.models?.tts) models.tts = env.VOICE_TTS_MODEL;
@@ -289,7 +293,7 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
   const maxSpeak = options.maxSpeakChars ?? 1200;
   const timeoutMs = options.timeoutMs ?? 25_000;
   const needsGateway = [models.stt, models.tts, models.plan].some(usesGateway);
-  const configured = options.configured ?? ((request?: Request) => !needsGateway || !!(env.AI_GATEWAY_API_KEY || env.VERCEL_OIDC_TOKEN || env.VERCEL || request?.headers.get("x-vercel-oidc-token")));
+  const configured = options.configured ?? ((request?: Request) => !needsGateway || !!(processEnv.AI_GATEWAY_API_KEY || processEnv.VERCEL_OIDC_TOKEN || processEnv.VERCEL || request?.headers.get("x-vercel-oidc-token")));
   const report = (code: string, e: unknown) => options.onError?.(code, { name: e instanceof Error ? e.name : typeof e });
   const maxJson = options.maxJsonBytes ?? 100_000;
   let warned = false;

@@ -223,3 +223,20 @@ describe("from the Agentico admin trial", () => {
     expect((await res.json()).open).toBeUndefined();
   });
 });
+
+describe("useEnv", () => {
+  it("useEnv: false ignores VOICE_TTS_VOICE and the other VOICE_ env vars", async () => {
+    process.env.VOICE_TTS_VOICE = "env-voice";
+    try {
+      const generateSpeech = vi.fn(async () => ({ audio: { uint8Array: new Uint8Array([1]), mediaType: "audio/mpeg" } }));
+      const ai = { transcribe: vi.fn() as never, generateText: vi.fn() as never, generateSpeech: generateSpeech as never };
+      const speak = (POST: (r: Request) => Promise<Response>) => POST(new Request("http://x/api/voice/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "Hi" }) }));
+      await speak(voiceRoutes({ configured: () => true, ai }).POST);
+      await speak(voiceRoutes({ configured: () => true, ai, useEnv: false }).POST);
+      const voices = (generateSpeech.mock.calls as unknown as { voice?: string }[][]).map((c) => c[0]!.voice);
+      expect(voices).toEqual(["env-voice", undefined]);
+    } finally {
+      delete process.env.VOICE_TTS_VOICE;
+    }
+  });
+});
