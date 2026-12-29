@@ -43,6 +43,21 @@ Works in plain HTML, Vue, Svelte, Angular, Tauri and Rust/WASM frontends (Leptos
 - **Falls back, or doesn't.** With `speech: "auto"`, if the Gateway speech call fails it switches to the browser's speech for the rest of the session. `speech: "gateway"` never uses the browser's speech.
 - **Plays well with dialogs.** Clicking or typing in the voice panel doesn't close an open Radix, shadcn or similar dialog. Move the panel with `uiPosition: "bottom-left"`.
 
+## Server hooks
+
+`voiceRoutes()` options for apps with their own rules:
+
+| Option | What it does |
+|---|---|
+| `auth(request)` | Return false to refuse. Production refuses everything without it |
+| `beforeSend(text, kind)` | Check everything before it goes to a model: `plan` (what was said), `page` (title, path and controls), `commands` and `speak` (the whole text, before it's cut to length). Return a string to refuse |
+| `reserve(kind, request)` | Reserve usage first. Return `{ record, fail }` to hear how it went, or `{ status, error }` to refuse |
+| `tools` | `{ listTools, prepare?, callTool }`. `prepare` runs before the user is asked: resolve names to exact records, and return the exact question plus any `meta` (e.g. a signed proposal) that comes back to `callTool`. `ToolInfo.label` gives a friendly name |
+| `planSettings` | Extra settings for the planning call, e.g. `{ temperature: 0 }` |
+| `VoiceRefusal` | Throw `new VoiceRefusal(message, status)` from any hook to answer with your own message |
+
+In the browser, `beforePlan(request)` can trim what goes to the planner, or return false to skip it.
+
 ## Imports (one package)
 
 | Package | What |

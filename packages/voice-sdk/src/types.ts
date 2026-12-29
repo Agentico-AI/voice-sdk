@@ -77,6 +77,12 @@ export interface Step {
   /** Command or tool name for "command" and "tool" steps. */
   name?: string;
   args?: Record<string, unknown>;
+  /** Tool steps: a friendly name, the server's exact confirm question, and meta sent back with the call. */
+  label?: string;
+  question?: string;
+  meta?: unknown;
+  /** Tool steps: the server says this tool only reads, so no confirm. */
+  readOnly?: boolean;
 }
 
 export interface Plan {
