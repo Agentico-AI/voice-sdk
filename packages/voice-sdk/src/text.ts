@@ -84,7 +84,8 @@ export function clean(text: string | null | undefined): string {
 export function splitForSpeech(text: string, max = 1400): string[] {
   const cleanText = text.replace(/\s+/g, " ").trim().slice(0, max);
   if (!cleanText) return [];
-  const sentences = cleanText.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) ?? [cleanText];
+  // A sentence ends at . ! or ? only when a space or the end follows, so "kelp.com.au" and "3.5" stay whole.
+  const sentences = cleanText.match(/.+?[.!?]+["')\]]*(?=\s|$)\s*|.+$/g) ?? [cleanText];
   const out: string[] = [];
   let current = "";
   for (const s of sentences) {
