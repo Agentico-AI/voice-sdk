@@ -816,7 +816,9 @@ export class VoiceController {
     }
     if (this.options.feedback === "sounds") {
       this.overlay?.setMessage(said, !!stopped && stopped !== DECLINED);
-      const answer = [...this.answers, says].filter(Boolean).join(" ");
+      // Quiet mode speaks only answers the user asked for (a command's say(), a read-only tool's
+      // reply such as what's due). The model's own summary ("Opening Brand.") is commentary: shown, not spoken.
+      const answer = this.answers.filter(Boolean).join(" ");
       if (answer) await this.speakOnly(answer);
     } else await this.say(said);
     if (token === this.runToken) this.listenAgain();
