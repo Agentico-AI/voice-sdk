@@ -1,5 +1,16 @@
 # @agentico-ai/voice-sdk
 
+## 0.1.0-beta.9
+
+### Patch Changes
+
+- [#25](https://github.com/Agentico-AI/voice-sdk/pull/25) [`85bfb77`](https://github.com/Agentico-AI/voice-sdk/commit/85bfb779157f47c3447e298584ea1d18ad1f065f) Thanks [@roblineker](https://github.com/roblineker)! - From the Agentico admin trial:
+  - CommonJS builds alongside ESM, so `require()` and tsx can load the package.
+  - `beforeStep(step, control)` lets the app veto a step before it runs: false skips, a string stops with that message.
+  - "email", "emailing" and "resend" ask first.
+  - `useVoice({ onReady })` gets the controller before its first state change.
+  - A tool can return `open: "/path"` to take the user to a same-site page (`navigate` option for client-side routing). The server drops anything that isn't a same-site path.
+
 ## 0.1.0-beta.8
 
 ### Patch Changes
