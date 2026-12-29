@@ -1,5 +1,5 @@
 import { normalise, similarity } from "./text";
-import { hiddenSelectFor, listFor } from "./snapshot";
+import { accessibleName, hiddenSelectFor, listFor } from "./snapshot";
 import type { Control, Step } from "./types";
 
 /**
@@ -203,23 +203,44 @@ function openList(el: Element): Element | undefined {
 
 /** Pick a choice in a custom dropdown the way a person does: open it, click the option. */
 async function chooseCustom(c: Control, spoken: string, live: () => boolean): Promise<string> {
-  const el = c.el as HTMLElement;
+  let el = c.el as HTMLElement;
+  const doc = el.ownerDocument;
+  const hiddenBefore = hiddenSelectFor(el); // look it up now: the trigger may be swapped out when opened
+  // Some apps draw a stand-in until first opened, then mount the real trigger. Follow it.
+  const current = (): HTMLElement => {
+    if (el.isConnected) return el;
+    const active = doc.activeElement as HTMLElement | null;
+    const fresh =
+      (active?.getAttribute("role") === "combobox" ? active : null) ??
+      (c.testId ? Array.from(doc.querySelectorAll<HTMLElement>("[data-testid]")).find((x) => x.getAttribute("data-testid") === c.testId) : undefined) ??
+      (el.id ? doc.getElementById(el.id) : null) ??
+      Array.from(doc.querySelectorAll<HTMLElement>("[role=combobox]")).find((x) => normalise(accessibleName(x)) === normalise(c.name)) ??
+      null;
+    if (fresh) el = fresh;
+    return el;
+  };
+  const listNow = () => {
+    const e = current();
+    return e.getAttribute("aria-expanded") === "false" ? undefined : openList(e);
+  };
   reveal(el);
   focus(el);
   let list = el.getAttribute("aria-expanded") === "true" ? openList(el) : undefined;
   if (!list) {
     el.click();
-    for (let i = 0; i < 10 && !(list = el.getAttribute("aria-expanded") === "false" ? undefined : openList(el)); i++) await wait(50);
+    for (let i = 0; i < 10 && !(list = listNow()); i++) await wait(50);
   }
   if (!list) {
     // Some open on a key instead of a click.
-    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
-    for (let i = 0; i < 10 && !(list = openList(el)); i++) await wait(50);
+    const e = current();
+    focus(e);
+    e.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
+    for (let i = 0; i < 10 && !(list = openList(current())); i++) await wait(50);
   }
   if (!live()) return "";
   if (!list) {
     // Last resort: the hidden native select, which many libraries listen to.
-    const hidden = hiddenSelectFor(el);
+    const hidden = hiddenSelectFor(current()) ?? (hiddenBefore?.isConnected ? hiddenBefore : undefined);
     const opt = hidden && bestOption(spoken, Array.from(hidden.options).filter((o) => o.value !== ""), (o) => [o.textContent ?? "", o.value]);
     if (!hidden || !opt) throw new StepError(`I couldn't open ${c.label}.`, "bad_value");
     setNativeValue(hidden, opt.value);
