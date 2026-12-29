@@ -1,5 +1,11 @@
 # @agentico-ai/voice-sdk
 
+## 0.1.0-beta.8
+
+### Patch Changes
+
+- [#23](https://github.com/Agentico-AI/voice-sdk/pull/23) [`22930a4`](https://github.com/Agentico-AI/voice-sdk/commit/22930a49a0eeebdce491d20ec84d8e32c0e55a2d) Thanks [@roblineker](https://github.com/roblineker)! - Dropdowns that swap their trigger when first opened (a stand-in button replaced by the real Radix trigger) now work: the chooser follows the new trigger by focus, data-testid, id or name, and looks up the hidden native select before clicking.
+
 ## 0.1.0-beta.7
 
 ### Patch Changes
