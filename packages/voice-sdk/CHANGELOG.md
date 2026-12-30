@@ -1,5 +1,11 @@
 # @agentico-ai/voice-sdk
 
+## 0.1.0-beta.17
+
+### Patch Changes
+
+- [#42](https://github.com/Agentico-AI/voice-sdk/pull/42) [`d7fb9d0`](https://github.com/Agentico-AI/voice-sdk/commit/d7fb9d0bfc20cd55bd61ff5ac11c467eada4ac84) Thanks [@roblineker](https://github.com/roblineker)! - Push-to-talk: between presses the panel says "Asleep" with a grey dot, and "Listening" only while the key is held. Hands-free keeps "Listening" and "Hearing you". The server's transcribe error no longer says "or type it".
+
 ## 0.1.0-beta.16
 
 ### Patch Changes
