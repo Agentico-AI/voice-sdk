@@ -58,6 +58,13 @@ function contextText(el: Element): string {
 
 const SUBMIT_WORDS = /^(?:add|create|save|confirm|apply|update|submit|send|done|finish|ok|okay)\b/;
 
+const DISMISS = /^(?:cancel|close|dismiss|back|no thanks|not now|never mind|x)$/;
+
+/** A dialog's own Cancel or Close button: it only closes the dialog, so it never needs a yes. */
+export function isDialogDismiss(el: Element, name: string): boolean {
+  return !!el.closest("dialog,[role=dialog],[role=alertdialog]") && DISMISS.test(normalise(name));
+}
+
 /** A submit button, or one whose name starts with a finishing word, inside a dialog or sheet. */
 export function isDialogSubmit(el: Element, name: string): boolean {
   if (!el.closest("dialog,[role=dialog],[role=alertdialog]")) return false;
@@ -117,6 +124,7 @@ export function assess(step: Step, control: Control | undefined, options: Safety
   }
   if (!control) return step.action === "tool" || step.action === "command" ? "confirm" : "safe";
 
+  if (step.action === "click" && control.riskMark !== "high" && isDialogDismiss(control.el, control.name)) return "safe";
   const text = `${control.name} ${control.testId ?? ""} ${control.hint ?? ""} ${contextText(control.el)}`;
   let risk = riskOfText(text);
   if (risk === "safe" && options.riskWords?.length) {

@@ -2,7 +2,7 @@
  * Local speech: Moonshine speech-to-text running in the browser, in a worker. No server, no keys,
  * and audio never leaves the machine. The model downloads once on first use and is cached.
  */
-import { recordingToSamples } from "./audio";
+import { encodeWav, recordingToSamples } from "./audio";
 import { SpeechFailure, type Ear, type EarHandlers } from "./speech";
 import { cleanTranscript } from "./text";
 import { MicListener } from "./vad";
@@ -266,6 +266,7 @@ export class LocalEar implements Ear {
     try {
       const samples = trimSilence(await this.decode(blob));
       if (this.closed) return;
+      if (this.handlers.onAudio) this.handlers.onAudio(encodeWav(samples));
       if (samples.length < 1600) {
         this.handlers.onError(new SpeechFailure("Didn't catch that.", "no_speech")); // under 0.1 s
         return;

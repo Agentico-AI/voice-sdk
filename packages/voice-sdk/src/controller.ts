@@ -71,6 +71,12 @@ export interface VoiceOptions {
   beforeStep?: (step: Step, control: Control | undefined) => boolean | string | void | Promise<boolean | string | void>;
   /** Opens a page a tool asked for. Default: location.assign. Pass your router's push for client-side navigation. */
   navigate?: (path: string) => void;
+  /**
+   * Debugging: collect each request (the recording, raw and repaired text, plan, step outcomes,
+   * errors and timings) and emit it as a "turn" event. Off by default. Never turn it on in
+   * production: recordings and transcripts are personal information.
+   */
+  record?: boolean;
   /** Show the panel's text box and Go button for typed commands. Default true. */
   typing?: boolean;
   /**
@@ -182,7 +188,7 @@ export interface PageAction {
 // Matched against normalise()d text, so "that's" reads "that s". A yes must be the whole answer:
 // "yes, actually cancel that" is a no.
 const YES = /^(?:yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|do it|go ahead|go for it|please do|correct|that s right|affirmative)(?: (?:please|thanks|thank you|do it|go ahead|confirm|yes))*$/;
-const NO = /\b(?:no|nope|nah|cancel|don t|do not|dont|stop|never mind|nevermind|wait|hold on|abort|not)\b/;
+const NO = /\b(?:no|nope|nah|cancel|cancell?ed|don t|do not|dont|stop|never mind|nevermind|wait|hold on|abort|not)\b/;
 const STOP = /^(?:stop|cancel|quiet|be quiet|shut up|enough|never mind|nevermind|stop talking|pause)$/;
 const MIC_OFF = /^(?:stop listening|turn off (?:the )?(?:mic|microphone|voice)|mic off|goodbye|bye|that s all|thats all|close voice)$/;
 
@@ -408,7 +414,11 @@ export class VoiceController {
   private ui(): Overlay | undefined {
     if (!this.options.ui || typeof document === "undefined") return undefined;
     return (this.overlay ??= new Overlay({
-      onText: (t) => void this.handleText(t),
+      onText: (t) => {
+        if (this.options.record) this.turnStart().raw = t;
+        void this.handleText(t);
+      },
+      ...(this.options.record ? { onAudio: (wav: Blob) => void (this.turnStart().audio = wav) } : {}),
       onStop: () => (this.pending ? this.cancel() : this.interrupt()),
       onConfirm: () => this.confirm(),
       onCancel: () => this.cancel(),
@@ -449,7 +459,11 @@ export class VoiceController {
 
   private earHandlers(): EarHandlers {
     return {
-      onText: (t) => void this.handleText(t),
+      onText: (t) => {
+        if (this.options.record) this.turnStart().raw = t;
+        void this.handleText(t);
+      },
+      ...(this.options.record ? { onAudio: (wav: Blob) => void (this.turnStart().audio = wav) } : {}),
       onInterim: (t) => this.overlay?.setHeard(t),
       onSpeechStart: () => {
         if (this._state === "listening" || this._state === "idle") this.setState("hearing");
@@ -460,8 +474,12 @@ export class VoiceController {
       },
       onLevel: (l) => this.overlay?.setLevel(l),
       onTranscribing: () => this.setState("transcribing"),
-      onLoading: (p) => this.overlay?.setMessage(`Getting voice ready, first time only${p != null ? `: ${Math.round(p * 100)}%` : "..."}`),
+      onLoading: (p) => {
+        this.overlay?.setMessage("Getting voice ready (first time only)");
+        this.overlay?.setProgress(p ?? null);
+      },
       onReady: () => {
+        this.overlay?.setProgress(undefined);
         if (this.micOpen && !this.held && this._state === "listening") this.overlay?.setMessage(this.readyMessage());
       },
       onError: (e) => void this.earError(e),
@@ -469,6 +487,11 @@ export class VoiceController {
   }
 
   private async earError(e: SpeechFailure): Promise<void> {
+    this.overlay?.setProgress(undefined);
+    if (this.turn) {
+      this.turn.error = { message: e.message, code: e.code };
+      this.finishTurn();
+    }
     if (e.code === "no_speech") {
       this.listenAgain();
       return;
@@ -683,6 +706,23 @@ export class VoiceController {
     if (this.sounds) this.chimes.play("fail");
     this.overlay?.setMessage(message, true);
     this.emit("error", { message, code });
+    if (this.turn) {
+      this.turn.error = { message, code };
+      this.finishTurn();
+    }
+  }
+
+  private turn?: import("./types").VoiceTurn;
+  private turnStart(): import("./types").VoiceTurn {
+    if (!this.turn) this.turn = { startedAt: Date.now(), ms: 0, path: typeof location !== "undefined" ? location.pathname : undefined };
+    return this.turn;
+  }
+  private finishTurn(): void {
+    const t = this.turn;
+    this.turn = undefined;
+    if (!t || !this.options.record) return;
+    t.ms = Date.now() - t.startedAt;
+    this.emit("turn", t);
   }
 
   // Confirm ------------------------------------------------------------------
@@ -729,22 +769,29 @@ export class VoiceController {
     let text = applyCorrections(raw.trim(), this.options.corrections);
     if (this.options.autoCorrect !== false) text = fixMishears(text, this.vocabulary());
     if (!text) return;
+    if (this.options.record) this.turnStart().heard = text;
     this.overlay?.setHeard(text);
     this.emit("heard", text);
     const n = normalise(text);
     if (this.pending) {
       if (NO.test(n)) {
         this.cancel();
+        this.finishTurn();
         return;
       }
-      if (YES.test(n)) return this.confirm();
+      if (YES.test(n)) {
+        this.finishTurn();
+        return this.confirm();
+      }
       this.cancel(); // something else: drop the question and do the new thing
     }
     if (MIC_OFF.test(n)) {
+      this.finishTurn();
       this.stop();
       return;
     }
     if (STOP.test(n)) {
+      this.finishTurn();
       this.interrupt();
       this.overlay?.setMessage("Stopped.");
       return;
@@ -856,6 +903,10 @@ export class VoiceController {
     if (plan.unresolved?.length && !stopped) stopped = `I couldn't work out "${plan.unresolved[0]}".`;
     const said = readBack(done, stopped, says);
     this.emit("done", { said, steps, results });
+    if (this.turn) {
+      Object.assign(this.turn, { plan, results, said });
+      this.finishTurn();
+    }
     if (this.sounds) {
       if (!stopped) this.chimes.play("ok");
       else if (!failedStep && stopped !== DECLINED) this.chimes.play("fail"); // a failed step already played it
@@ -966,7 +1017,13 @@ export class VoiceController {
         const fresh = snapshot(snapOpts).controls.find((c) => c.el === control.el);
         return !!fresh && !fresh.disabled && fingerprint(fresh) === before;
       };
-      const question = control && step.action === "click" && isDialogSubmit(control.el, control.name) ? submitQuestion(control, snapOpts) : `${verb} "${control?.label}"?`;
+      const submit = !!control && step.action === "click" && isDialogSubmit(control.el, control.name);
+      if (submit) {
+        // Don't offer to submit a form that's still empty: say what to fill in instead.
+        const empty = emptyDialog(control!, snapOpts);
+        if (empty) throw new StepError(`Say what to put in ${empty} first.`, "empty_form");
+      }
+      const question = submit ? submitQuestion(control!, snapOpts) : `${verb} "${control?.label}"?`;
       if (!(await this.ask(question, step, control, stillSame))) return null;
       this.setState("acting");
     }
@@ -1006,6 +1063,17 @@ function fingerprint(c: Control): string {
   ].join("|");
 }
 
+/** The first text field's label when a dialog's text fields are all still empty. */
+function emptyDialog(button: Control, snapOpts: Parameters<typeof snapshot>[0]): string | undefined {
+  const dialog = button.el.closest("dialog,[role=dialog],[role=alertdialog]");
+  if (!dialog) return undefined;
+  const fields = snapshot({ ...snapOpts, root: dialog, modalScope: false }).controls.filter((f) => f.role === "textbox" && !f.disabled && !(f.el as HTMLInputElement).readOnly);
+  if (!fields.length || fields.some((f) => f.value)) return undefined;
+  const el = fields[0]!.el as HTMLInputElement;
+  if (el.type === "date" || el.type === "search") return undefined;
+  return fields[0]!.label;
+}
+
 /** "Add domain with Domain coffeeshop.com.au?": what a dialog will submit, sensitive fields left out. */
 function submitQuestion(button: Control, snapOpts: Parameters<typeof snapshot>[0]): string {
   const dialog = button.el.closest("dialog,[role=dialog],[role=alertdialog]");
@@ -1013,7 +1081,11 @@ function submitQuestion(button: Control, snapOpts: Parameters<typeof snapshot>[0
   if (dialog) {
     for (const f of snapshot({ ...snapOpts, root: dialog, modalScope: false }).controls) {
       if (f.sensitive || f.el === button.el) continue;
-      if ((f.role === "textbox" || f.role === "combobox") && f.value) parts.push(`${f.label} ${f.value.slice(0, 60)}`);
+      if ((f.role === "textbox" || f.role === "combobox") && f.value) {
+        const v = f.value.slice(0, 60);
+        // A dropdown often shows its value as its name ("No venture"): say it once.
+        parts.push(normalise(f.label).includes(normalise(v)) ? f.label : `${f.label} ${v}`);
+      }
       else if (f.role === "slider" && (f.valueText ?? f.value)) parts.push(`${f.label} ${f.valueText ?? f.value}`);
       else if ((f.role === "checkbox" || f.role === "switch") && f.checked) parts.push(`${f.label} on`);
       else if (f.role === "radio" && f.checked) parts.push(f.label);
