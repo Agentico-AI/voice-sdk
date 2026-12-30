@@ -381,7 +381,7 @@ export class VoiceController {
 
   private setState(s: VoiceState): void {
     this._state = s;
-    this.overlay?.setState(s, this.micOpen);
+    this.overlay?.setState(s, this.micOpen, this.micOpen && !this.handsfree);
     this.emit("state", s);
   }
 
