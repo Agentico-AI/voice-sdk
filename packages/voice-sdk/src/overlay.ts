@@ -21,6 +21,7 @@ const CSS = `
 .pill { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--voice-muted, #8a9799); }
 .mic-on .dot { background: var(--voice-danger, #e5484d); box-shadow: 0 0 0 0 rgba(229,72,77,.6); animation: pulse 1.6s infinite; }
+.mic-on.asleep .dot { background: var(--voice-muted, #8a9799); box-shadow: none; animation: none; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(229,72,77,.6);} 70% { box-shadow: 0 0 0 8px rgba(229,72,77,0);} 100% { box-shadow: 0 0 0 0 rgba(229,72,77,0);} }
 @media (prefers-reduced-motion: reduce) { .mic-on .dot { animation: none; } .hl { transition: none !important; } }
 .level { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; }
@@ -197,8 +198,15 @@ export class Overlay {
     if (open) this.show();
   }
 
-  setState(state: VoiceState, micOpen: boolean): void {
-    this.stateEl.textContent = state === "idle" ? (micOpen ? "Listening" : "Ready") : LABEL[state];
+  /**
+   * push: push-to-talk mode with the mic open. Between presses nothing is being recorded, so the
+   * panel says "Asleep" (grey dot) and only says "Listening" while the key is held.
+   */
+  setState(state: VoiceState, micOpen: boolean, push = false): void {
+    const waiting = state === "idle" || state === "listening";
+    const asleep = micOpen && push && waiting;
+    this.pill.classList.toggle("asleep", asleep);
+    this.stateEl.textContent = asleep ? "Asleep" : push && state === "hearing" ? "Listening" : state === "idle" ? (micOpen ? "Listening" : "Ready") : LABEL[state];
     this.stopBtn.hidden = !(state === "speaking" || state === "acting" || state === "thinking" || state === "confirming");
     this.live.textContent = this.stateEl.textContent;
   }

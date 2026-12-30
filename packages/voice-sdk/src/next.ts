@@ -515,7 +515,7 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
       if (e instanceof VoiceRefusal) return json({ error: e.message }, e.status);
       report(`voice.${action}`, e);
       const messages: Record<string, string> = {
-        transcribe: "Couldn't turn that into text just now. Try again or type it.",
+        transcribe: "Couldn't turn that into text just now. Try again.",
         speak: "Couldn't read that out just now.",
         plan: "Couldn't work that out just now.",
         tool: "That didn't work just now.",

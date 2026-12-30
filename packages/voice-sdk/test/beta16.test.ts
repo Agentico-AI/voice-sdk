@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { voiceRoutes } from "../src/next";
 import { closeLocalSpeech, preloadLocalSpeech } from "../src/local";
 import * as react from "../src/react";
+import { Overlay } from "../src/overlay";
 
 const url = (a: string) => `http://x/api/voice/${a}`;
 
@@ -38,5 +39,21 @@ describe("local revision", () => {
 describe("/react", () => {
   it("exports preloadLocalSpeech", () => {
     expect(typeof react.preloadLocalSpeech).toBe("function");
+  });
+});
+
+describe("push-to-talk asleep state", () => {
+  it("says Asleep between presses and Listening while held", () => {
+    const n = () => {};
+    const o = new Overlay({ onText: n, onStop: n, onConfirm: n, onCancel: n, onClose: n });
+    const text = () => o.host.shadowRoot?.textContent ?? "";
+    o.setState("listening", true, true);
+    expect(text()).toContain("Asleep");
+    o.setState("hearing", true, true);
+    expect(text()).toContain("Listening");
+    o.setState("listening", true, false);
+    expect(text()).toContain("Listening");
+    o.setState("hearing", true, false);
+    expect(text()).toContain("Hearing you");
   });
 });
