@@ -35,6 +35,40 @@ export const { GET, POST } = voiceRoutes();
 
 In production, pass `voiceRoutes({ auth: (req) => ... })` so only signed-in users can spend your Gateway credit (calls are refused without it). Set `AI_GATEWAY_API_KEY` for AI Gateway speech and planning. Without it, Voice SDK uses local speech in the browser and its built-in planner.
 
+## Recommended models and presets
+
+Pick a preset instead of choosing models. The server default is `"private"`.
+
+```ts
+export const { GET, POST } = voiceRoutes({ preset: "private", region: "au", auth });  // server
+<VoiceButton preset="private" />                                                    // client
+```
+
+| Preset | Listening | Speaking | Planning | Use it when |
+|---|---|---|---|---|
+| `private` (default) | MAI-Transcribe-2.5 | MAI-Voice-2.1-Flash | Claude Haiku 5.5 | Most apps. Zero data retention and no training are required on every call |
+| `accuracy` | ElevenLabs Scribe v3 | MAI-Voice-2.1-Flash | Claude Haiku 5.5 | You want the last fraction of accuracy and don't need zero retention |
+| `hybrid` (client) | Moonshine, in the browser | the device's voice | your server | Audio must never leave the device |
+| `local` (client) | Moonshine, in the browser | the device's voice | built-in planner | No server at all: demos, prototypes, static sites |
+
+Why these models (checked 30 December 2026):
+
+| Speech to text | Word error rate, [Artificial Analysis](https://artificialanalysis.ai/speech-to-text/non-streaming/) | Our 20 app commands | Zero retention on AI Gateway | Cost per hour |
+|---|---|---|---|---|
+| MAI-Transcribe-2.5 | 1.88% | 2.2% (19 of 20 exact) | Yes, audited | US$0.10 |
+| ElevenLabs Scribe v3 | 1.87% | not run (no ZDR) | No | US$0.20 |
+| AssemblyAI STT-3.7 | 2.44% | not run (no ZDR) | No | US$0.21 |
+| OpenAI GPT Transcribe | 3.25% | not run (no ZDR) | No | US$0.27 |
+| Mistral Voxtral Mini 3.1 | | 10% (17 of 20) | Yes | US$0.21 |
+| Moonshine Base, in the browser | about 10% (vendor) | 17.8% (11 of 20) | Never leaves the device | free |
+| Moonshine Tiny, in the browser | about 12.7% (vendor) | 16.7% (12 of 20) | Never leaves the device | free |
+
+- **Listening:** MAI-Transcribe-2.5 is level with the best model on the public benchmark, costs half as much, and is the only top model with audited zero retention. It also takes keyword hints: Voice SDK sends the words on screen and in your commands (`speechHints`, on by default, with emails, links and long numbers left out), plus any `keywords` you pass to `voiceRoutes`.
+- **Speaking:** MAI-Voice-2.1-Flash has audited zero retention at US$15 per million characters. In `feedback: "sounds"` mode only answers and confirm questions are spoken, so it costs very little.
+- **Planning:** Claude Haiku 5.5 has audited zero retention, US$0.10 per million tokens in and US$0.50 out, about half a second to first token, and runs in Sydney with `region: "au"`. No speech model has an Australian region yet, so speech runs in the US.
+- **Local speech** makes about 8 times as many mistakes on app commands as MAI, and downloads about 60 MB once. Use it when audio must stay on the device, not for accuracy.
+- Our test used 20 commands read by a synthetic voice, so treat the ranking as reliable and the exact numbers as rough. Microsoft (Azure) meets Vercel's Standard audited ZDR, not Strict.
+
 ## Any frontend, one script tag
 
 ```html
