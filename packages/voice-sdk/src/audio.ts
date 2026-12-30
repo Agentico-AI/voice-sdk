@@ -51,3 +51,13 @@ export async function recordingToWav(blob: Blob): Promise<Blob> {
   const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i));
   return encodeWav(toMono(channels), decoded.sampleRate);
 }
+
+/** A recording to 16 kHz mono samples, for a speech model running in the browser. */
+export async function recordingToSamples(blob: Blob): Promise<Float32Array> {
+  const Ctx = (globalThis as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext;
+  if (!Ctx) throw new Error("no OfflineAudioContext");
+  const ctx = new Ctx(1, 1, WAV_SAMPLE_RATE);
+  const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+  const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i));
+  return Float32Array.from(toMono(channels));
+}

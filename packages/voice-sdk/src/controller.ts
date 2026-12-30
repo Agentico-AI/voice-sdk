@@ -6,6 +6,7 @@ import { assess, changesChoice, isDialogSubmit, mentioned, riskOfText } from "./
 import { accessibleName, snapshot, visibleText } from "./snapshot";
 import { BrowserEar, BrowserVoice, browserSpeechSupport, FallbackVoice, GatewayEar, GatewayVoice, SpeechFailure, type Ear, type EarHandlers, type Voice } from "./speech";
 import { fixMishears, listJoin, normalise } from "./text";
+import type { LocalSpeechOptions } from "./local";
 import type { AgentOptions, Command, Control, Listener, Plan, VoiceEvents, VoiceState, SpeechMode, Step, StepOutcome } from "./types";
 
 export interface VoiceOptions {
@@ -72,6 +73,11 @@ export interface VoiceOptions {
   navigate?: (path: string) => void;
   /** Show the panel's text box and Go button for typed commands. Default true. */
   typing?: boolean;
+  /**
+   * Local speech settings (speech "local", or "auto" with no server). false turns local speech off,
+   * so "auto" falls back to the browser's recogniser instead.
+   */
+  local?: LocalSpeechOptions | false;
   /** In quiet mode, also speak why something failed or was refused. Default false. */
   speakErrors?: boolean;
   /** The voice panel's typing hint. Default "Or type: open brand". */
@@ -454,6 +460,10 @@ export class VoiceController {
       },
       onLevel: (l) => this.overlay?.setLevel(l),
       onTranscribing: () => this.setState("transcribing"),
+      onLoading: (p) => this.overlay?.setMessage(`Getting voice ready, first time only${p != null ? `: ${Math.round(p * 100)}%` : "..."}`),
+      onReady: () => {
+        if (this.micOpen && !this.held && this._state === "listening") this.overlay?.setMessage(this.readyMessage());
+      },
       onError: (e) => void this.earError(e),
     };
   }
@@ -461,6 +471,19 @@ export class VoiceController {
   private async earError(e: SpeechFailure): Promise<void> {
     if (e.code === "no_speech") {
       this.listenAgain();
+      return;
+    }
+    if (this.ear?.kind === "local" && this.options.speech === "auto" && e.code === "provider" && browserSpeechSupport().stt) {
+      this.emit("fallback", { from: "local", to: "browser", reason: e.message });
+      this.ear.close();
+      this.ear = new BrowserEar(this.earHandlers(), this.lang());
+      try {
+        await this.ear.open();
+        this.overlay?.setMessage("Local speech didn't load, so the browser's is listening instead. Say that again.");
+        this.earListen();
+      } catch {
+        this.fail(e.message, e.code);
+      }
       return;
     }
     if (this.ear?.kind === "gateway" && this.options.speech === "auto" && (e.code === "provider" || e.code === "network") && browserSpeechSupport().stt) {
@@ -504,14 +527,29 @@ export class VoiceController {
     const useGateway = this.options.speech === "gateway" || (this.options.speech === "auto" && (await this.gatewayStatus()));
     if (gen !== this.startGen) return; // stopped while we were checking
     if (!useGateway && this.voice?.kind === "gateway") this.voice = this.makeVoice(false);
+    let local: typeof import("./local") | undefined;
+    if (!useGateway && this.options.local !== false && (this.options.speech === "local" || this.options.speech === "auto")) {
+      local = await import("./local").catch(() => undefined);
+      if (gen !== this.startGen) return;
+      if (local && !local.localSpeechSupport()) local = undefined;
+      if (!local && this.options.speech === "local") {
+        ui?.setMessage("This browser can't run local speech. Type what you want instead.");
+        ui?.focusInput();
+        return;
+      }
+    }
     const support = browserSpeechSupport();
-    if (!useGateway && !support.stt) {
+    if (!useGateway && !local && !support.stt) {
       ui?.setMessage("This browser can't listen. Type what you want instead.");
       ui?.focusInput();
       return;
     }
     this.ear?.close();
-    const ear: Ear = useGateway ? new GatewayEar(this.options.endpoint, this.earHandlers(), this.fetcher(), !this.handsfree, this.options.audioUpload ?? "wav") : new BrowserEar(this.earHandlers(), this.lang());
+    const ear: Ear = useGateway
+      ? new GatewayEar(this.options.endpoint, this.earHandlers(), this.fetcher(), !this.handsfree, this.options.audioUpload ?? "wav")
+      : local
+        ? new local.LocalEar(this.earHandlers(), !this.handsfree, this.options.local || {})
+        : new BrowserEar(this.earHandlers(), this.lang());
     this.ear = ear;
     try {
       await ear.open();
@@ -735,7 +773,7 @@ export class VoiceController {
 
     const wantModel = this.options.planner === "model" || (this.options.planner === "auto" && plan.confidence < 0.8);
     let serverSays: string | undefined;
-    if (wantModel && agent && this.options.speech !== "none" && (this.options.planner === "model" || (await this.gatewayStatus()))) {
+    if (wantModel && agent && this.options.speech !== "none" && !(this.options.speech === "local" && this.options.planner !== "model") && (this.options.planner === "model" || (await this.gatewayStatus()))) {
       try {
         const modelPlan = await planWithModel(this.options.endpoint, utterance, snap, this.commands, this.fetcher(), undefined, this.options.beforePlan, { tools: this.toolUse });
         if (modelPlan.steps.length && (this.options.planner === "model" || modelPlan.confidence >= plan.confidence)) plan = modelPlan;

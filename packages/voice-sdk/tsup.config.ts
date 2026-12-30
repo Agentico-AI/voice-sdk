@@ -12,5 +12,7 @@ export default defineConfig([
     sourcemap: true,
     external: ["react", "react/jsx-runtime", "ai", "zod"],
   },
-  { entry: { voice: "src/auto.ts" }, format: ["iife"], globalName: "VoiceSDK", minify: true, target: "es2020", outExtension: () => ({ js: ".global.js" }) },
+  // The local speech worker: a plain ES module file next to the other files, loaded with new Worker(url).
+  { entry: { "local-worker": "src/local-worker.ts" }, format: ["esm"], target: "es2022", sourcemap: true },
+  { entry: { voice: "src/auto.ts" }, format: ["iife"], globalName: "VoiceSDK", minify: true, esbuildOptions: (o) => void (o.charset = "ascii"), target: "es2020", outExtension: () => ({ js: ".global.js" }) },
 ]);

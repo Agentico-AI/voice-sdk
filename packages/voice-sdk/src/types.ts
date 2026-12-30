@@ -134,7 +134,11 @@ export type VoiceState =
   | "acting"
   | "speaking";
 
-export type SpeechMode = "gateway" | "browser" | "auto" | "none";
+/**
+ * "auto": your server's speech if it's set up, else local speech in the browser, else the browser's
+ * own recogniser. "local": always local (Moonshine in the browser, nothing leaves the machine).
+ */
+export type SpeechMode = "gateway" | "browser" | "local" | "auto" | "none";
 
 export interface AgentOptions {
   /** Turn the page agent off to allow registered commands only. Default true. */
@@ -169,7 +173,7 @@ export interface VoiceEvents {
   confirm: { step: Step; control?: Control; question: string };
   done: { said: string; steps: Step[]; results: { step: Step; outcome: StepOutcome }[] };
   error: { message: string; code: string };
-  fallback: { from: "gateway"; to: "browser"; reason: string };
+  fallback: { from: "gateway" | "local"; to: "browser"; reason: string };
   mic: { open: boolean };
 }
 

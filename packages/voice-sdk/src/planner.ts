@@ -29,7 +29,7 @@ function tidyClause(clause: string): string {
 /** The text to type, tidied: "sporty, funky, and black and red" -> "sporty, funky, black and red". */
 export function tidyTyped(text: string): string {
   return clean(text)
-    .replace(/^["'“‘]|["'”’]$/g, "")
+    .replace(/^["'\u201c\u2018]|["'\u201d\u2019]$/g, "")
     .replace(/,\s*and\s+/gi, ", ")
     .replace(/[.!?]+$/, "")
     .trim();

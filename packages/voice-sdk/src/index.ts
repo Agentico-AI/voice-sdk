@@ -9,3 +9,4 @@ export { Overlay } from "./overlay";
 export { VoiceButtonElement, defineVoiceElement } from "./element";
 export { normalise, similarity, splitForSpeech, speakableText, cleanTranscript, fixMishears, soundKey } from "./text";
 export type * from "./types";
+export { LocalEar, localSpeechSupport, preloadLocalSpeech, closeLocalSpeech, TRANSFORMERS_URL, type LocalSpeechOptions, type Transcriber } from "./local";
