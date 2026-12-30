@@ -1,5 +1,11 @@
 # @agentico-ai/voice-sdk
 
+## 0.1.0-beta.19
+
+### Patch Changes
+
+- [#46](https://github.com/Agentico-AI/voice-sdk/pull/46) [`b0c14fa`](https://github.com/Agentico-AI/voice-sdk/commit/b0c14fa4319b7ae656d8819a99b0585ea5cb691e) Thanks [@roblineker](https://github.com/roblineker)! - Presets: `voiceRoutes({ preset: "private" | "accuracy" | "open", region })` and `createVoice({ preset: "private" | "accuracy" | "local" | "hybrid" })`. The server default is now `"private"`, which requires zero data retention and no training on every Gateway call. Speech hints: the client sends the words on screen and in its commands with each recording, and MAI-Transcribe gets them as keyword hints. README gains a "Recommended models and presets" section with benchmarks.
+
 ## 0.1.0-beta.18
 
 ### Patch Changes
