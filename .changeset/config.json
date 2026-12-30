@@ -5,6 +5,6 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["voice-sdk-demo"],
+  "ignore": ["voice-sdk-demo", "voice-sdk-site"],
   "privatePackages": { "version": false, "tag": false }
 }
