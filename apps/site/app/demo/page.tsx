@@ -17,11 +17,11 @@ export default function Board() {
         </Link>
       </div>
       <div className="d-board">
-        {STATUSES.map((s) => {
+        {STATUSES.map((s, i) => {
           const list = projects.filter((p) => p.status === s);
           return (
-            <section key={s} className="d-col" aria-labelledby={`col-${s}`}>
-              <h2 id={`col-${s}`}>
+            <section key={s} className="d-col" aria-labelledby={`col-${i}`}>
+              <h2 id={`col-${i}`}>
                 {s} <span className="muted num">{list.length}</span>
               </h2>
               {list.length === 0 ? <p className="muted d-empty">Nothing here yet.</p> : null}

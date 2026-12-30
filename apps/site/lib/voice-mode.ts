@@ -2,29 +2,16 @@
 
 import type { VoiceOptions } from "@agentico-ai/voice-sdk/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FALLBACK_CODES, type RefusalCode } from "./guard/limits";
+import { FALLBACK_CODES } from "./guard/limits";
 
 /**
  * The two demo modes. "local" is free: Moonshine speech in the browser and the built-in planner,
- * nothing sent anywhere. "accuracy" is the "private" preset through /api/voice, only when the
+ * so nothing leaves the browser. "accuracy" is the "private" preset through /api/voice, only when the
  * server says it's set up, and it drops back to local when the server refuses with a cap.
  */
 
 export type Mode = "local" | "accuracy";
 export type ServerState = "checking" | "ready" | "off";
-
-function sessionId(): string {
-  try {
-    let id = sessionStorage.getItem("vd-session");
-    if (!id) {
-      id = crypto.randomUUID();
-      sessionStorage.setItem("vd-session", id);
-    }
-    return id;
-  } catch {
-    return "no-storage-session";
-  }
-}
 
 export function useVoiceMode() {
   const [mode, setModeRaw] = useState<Mode>("local");
@@ -51,14 +38,12 @@ export function useVoiceMode() {
     [server],
   );
 
-  // Every server call carries the tab's session id, and a cap refusal switches back to Local.
+  // The signed session cookie from /status rides along. A cap refusal switches back to Local.
   const demoFetch = useMemo<typeof fetch>(
     () => async (input, init) => {
-      const headers = new Headers(init?.headers);
-      headers.set("x-demo-session", sessionId());
-      const res = await fetch(input, { ...init, headers });
-      const code = res.headers.get("x-voice-demo-refusal") as RefusalCode | "bot" | null;
-      if (code && (FALLBACK_CODES.includes(code as RefusalCode) || code === "bot")) {
+      const res = await fetch(input, { ...init, credentials: "same-origin" });
+      const code = res.headers.get("x-voice-demo-refusal");
+      if (code && FALLBACK_CODES.includes(code)) {
         const body = (await res.clone().json().catch(() => ({}))) as { error?: string };
         setModeRaw("local");
         if (code !== "rate-day") setServer("off");

@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
 import { Markdown } from "@/components/markdown";
 import { changelog } from "@/lib/content";
-import { GITHUB, NPM } from "@/lib/site";
+import { GITHUB, NPM, pageMeta } from "@/lib/site";
 
-export const metadata: Metadata = {
-  title: "Changelog",
-  description: "Every Voice SDK release and what changed, from the package's CHANGELOG.md.",
-  alternates: { canonical: "/changelog" },
-};
+export const metadata: Metadata = pageMeta("Changelog", "Every Voice SDK release and what changed, from the package's CHANGELOG.md.", "/changelog");
 
 export default function Changelog() {
   const releases = changelog();

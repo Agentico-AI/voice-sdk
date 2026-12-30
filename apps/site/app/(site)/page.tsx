@@ -19,7 +19,7 @@ export default function Home() {
           Say it, and your web app <span className="hl">does it.</span>
         </h1>
         <p className="lede">
-          Voice SDK reads your page like a screen reader does, works out the clicks and typing from one sentence, and asks before anything risky. Add it with one script tag. MIT licensed, and free to run in the browser.
+          Voice SDK reads your page like a screen reader does, works out the clicks and typing from one sentence, and asks first before actions like delete, pay or send. Add it with one script tag. MIT licensed, and free to run in the browser.
         </p>
         <div className="actions">
           <span className="install-cmd">
@@ -92,8 +92,8 @@ export default function Home() {
             </li>
             <li>
               <span>
-                <strong>It asks before anything risky</strong>
-                <p>Delete, pay, send and publish always wait for a yes. Password and card fields are never touched.</p>
+                <strong>It asks before risky actions</strong>
+                <p>Controls named like delete, pay, send or publish wait for a yes, and you can add your own risky words. Fields it recognises as passwords, card numbers or one-time codes aren't typed into or read.</p>
               </span>
             </li>
             <li>

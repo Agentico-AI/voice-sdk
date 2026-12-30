@@ -3,11 +3,11 @@
 import { useVoice, type Command } from "@agentico-ai/voice-sdk/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ThemeToggle } from "@/components/client";
 import { Keyboard, Mark, Mic } from "@/components/icons";
 import { ModeSwitch, STATE_LABEL, Wave } from "@/components/mode-switch";
-import { useVoiceMode, type Mode } from "@/lib/voice-mode";
+import { useVoiceMode } from "@/lib/voice-mode";
 import type { VoiceOptions } from "@agentico-ai/voice-sdk/react";
 import { AGENTICO } from "@/lib/site";
 import { DemoStore } from "./store";
@@ -22,6 +22,19 @@ const LINKS = [
 export function DemoShell({ children }: { children: ReactNode }) {
   const vm = useVoiceMode();
   const path = usePathname();
+  // The V and Alt+V shortcuts can be turned off, for anyone whose keyboard or screen reader needs V.
+  const [keys, setKeysRaw] = useState(true);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("vd-shortcuts") === "off") setKeysRaw(false);
+    } catch {}
+  }, []);
+  const setKeys = (on: boolean) => {
+    setKeysRaw(on);
+    try {
+      localStorage.setItem("vd-shortcuts", on ? "on" : "off");
+    } catch {}
+  };
   return (
     <DemoStore>
       <a className="skip" href="#demo-main">
@@ -44,14 +57,14 @@ export function DemoShell({ children }: { children: ReactNode }) {
             </ul>
           </nav>
           <div className="d-side-foot" data-voice="off">
-            <p>A pretend studio for trying Voice SDK. The data lives in this tab and resets every session.</p>
+            <p>A pretend studio for trying Voice SDK. Its data is kept in this tab's session storage and cleared when you close the tab, so use made-up details.</p>
             <p>
               <a href="https://voicesdk.dev">voicesdk.dev</a> · Built by <a href={AGENTICO}>Agentico</a>
             </p>
           </div>
         </aside>
         <div className="d-body">
-          <VoiceBar key={vm.mode} mode={vm.mode} options={vm.options} control={<ModeSwitch {...vm} compact />} />
+          <VoiceBar key={`${vm.mode}-${keys}`} keys={keys} setKeys={setKeys} options={vm.options} control={<ModeSwitch {...vm} compact />} />
           <main id="demo-main" className="d-main">
             {children}
           </main>
@@ -63,7 +76,7 @@ export function DemoShell({ children }: { children: ReactNode }) {
 
 const HINTS = ["Go to new project", "Set the budget to 20000 and then choose high", "Click Generate task list", "Add client Noosa Bakery", "Delete Hinterland Physio"];
 
-function VoiceBar({ options, control }: { options: VoiceOptions; control: ReactNode; mode: Mode }) {
+function VoiceBar({ options, control, keys, setKeys }: { options: VoiceOptions; control: ReactNode; keys: boolean; setKeys: (on: boolean) => void }) {
   const router = useRouter();
   const commands = useMemo<Command[]>(
     () => [
@@ -72,7 +85,7 @@ function VoiceBar({ options, control }: { options: VoiceOptions; control: ReactN
     ],
     [router],
   );
-  const voice = useVoice({ ...options, commands, navigate: (p) => router.push(p), placeholder: "Or type: go to clients" });
+  const voice = useVoice({ ...options, commands, navigate: (p) => router.push(p), placeholder: "Or type: go to clients", ...(keys ? {} : { talkKey: false, toggleKey: false }) });
   return (
     <header className="d-bar" data-voice="off">
       <div className="d-voice">
@@ -95,9 +108,14 @@ function VoiceBar({ options, control }: { options: VoiceOptions; control: ReactN
             &ldquo;{h}&rdquo;{i < HINTS.length - 1 ? ", " : "."}
           </span>
         ))}{" "}
-        <span className="muted">
-          Hold <kbd>V</kbd> to talk, or press <kbd>Alt</kbd>+<kbd>V</kbd> for hands-free.
-        </span>
+        {keys ? (
+          <span className="muted">
+            Hold <kbd>V</kbd> to talk, or press <kbd>Alt</kbd>+<kbd>V</kbd> for hands-free.
+          </span>
+        ) : null}{" "}
+        <label className="check d-keys">
+          <input type="checkbox" checked={keys} onChange={(e) => setKeys(e.target.checked)} /> Keyboard shortcuts
+        </label>
       </p>
       <div className="d-theme">
         <ThemeToggle />

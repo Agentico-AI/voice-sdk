@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Markdown } from "@/components/markdown";
 import { allDocs, summary } from "@/lib/content";
-import { GITHUB } from "@/lib/site";
+import { GITHUB, pageMeta } from "@/lib/site";
 
 export const dynamicParams = false;
 
@@ -15,7 +15,11 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const doc = allDocs().find((d) => d.slug === slug);
   if (!doc) return {};
-  return { title: doc.title, description: summary(doc.markdown) || `${doc.title}, from the Voice SDK docs.`, alternates: { canonical: `/docs/${slug}` } };
+  const m = pageMeta(doc.title, summary(doc.markdown) || `${doc.title}, from the Voice SDK docs.`, `/docs/${slug}`);
+  // This page has its own generated image (opengraph-image.tsx), so leave images to it.
+  const { images: _og, ...openGraph } = m.openGraph;
+  const { images: _tw, ...twitter } = m.twitter;
+  return { ...m, openGraph, twitter };
 }
 
 export default async function DocPage({ params }: { params: Promise<{ slug: string }> }) {

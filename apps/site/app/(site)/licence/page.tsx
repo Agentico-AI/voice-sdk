@@ -1,12 +1,8 @@
 import type { Metadata } from "next";
 import { licence } from "@/lib/content";
-import { GITHUB } from "@/lib/site";
+import { GITHUB, pageMeta } from "@/lib/site";
 
-export const metadata: Metadata = {
-  title: "MIT licence",
-  description: "Voice SDK is open source under the MIT licence.",
-  alternates: { canonical: "/licence" },
-};
+export const metadata: Metadata = pageMeta("MIT licence", "Voice SDK is open source under the MIT licence.", "/licence");
 
 export default function Licence() {
   return (

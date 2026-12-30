@@ -1,13 +1,10 @@
 import type { Metadata } from "next";
+import { pageMeta } from "@/lib/site";
 import Link from "next/link";
 import { Markdown } from "@/components/markdown";
 import { allDocs, readme, summary } from "@/lib/content";
 
-export const metadata: Metadata = {
-  title: "Docs",
-  description: summary(readme().intro),
-  alternates: { canonical: "/docs" },
-};
+export const metadata: Metadata = pageMeta("Docs", summary(readme().intro), "/docs");
 
 export default function DocsIndex() {
   const { intro } = readme();

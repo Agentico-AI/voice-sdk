@@ -18,7 +18,7 @@ const mono = localFont({
   display: "swap",
 });
 
-const description = "Voice navigation and form filling for any web app. It reads the page like a screen reader, plans the clicks and typing from one sentence, and asks before anything risky. MIT licensed.";
+const description = "Voice navigation and form filling for any web app. It reads the page like a screen reader, plans the clicks and typing from one sentence, and asks first before risky actions like delete, pay or send. MIT licensed.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

@@ -48,10 +48,10 @@ export class AbuseLog {
     const safe = safeEvent(e);
     (this.o.log ?? console.info)(JSON.stringify({ demo: "voice", ...safe }));
     if (safe.event !== "refused" || !this.o.webhookUrl) return;
-    // One Slack alert per hashed IP and refusal type an hour, so a flood can't flood Slack too.
-    const fresh = await this.o.store.flag(`vd:alert:${safe.ip}:${safe.code}`, 3600).catch(() => false);
+    // One Slack alert per refusal type an hour, so a flood can't flood Slack too. Counts only: no IP hash.
+    const fresh = await this.o.store.flag(`{vd}:alert:${safe.code}`, 3600).catch(() => false);
     if (!fresh) return;
-    const text = `Voice SDK demo refused a call: ${safe.code} (${safe.kind}) from IP hash ${safe.ip}${safe.count ? `, ${safe.count} of these today` : ""}.`;
+    const text = `Voice SDK demo is refusing calls: ${safe.code} (${safe.kind})${safe.count ? `, ${safe.count} of these today` : ""}.`;
     await (this.o.doFetch ?? fetch)(this.o.webhookUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }), signal: AbortSignal.timeout(3000) }).catch(() => undefined);
   }
 }

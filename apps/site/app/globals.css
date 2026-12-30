@@ -6,6 +6,7 @@
   --bg-3: #1d1e17;
   --line: #2c2d25;
   --line-2: #3b3c33;
+  --field: #6b6a60;
   --fg: #efede5;
   --muted: #a9a698;
   --accent: #ff7a4d;
@@ -28,6 +29,7 @@
   --bg-3: #ece9df;
   --line: #dcd8cb;
   --line-2: #c7c2b3;
+  --field: #858072;
   --fg: #17160f;
   --muted: #56534a;
   --accent: #b23a0f;
@@ -134,9 +136,9 @@ input, select, textarea { caret-color: var(--accent); accent-color: var(--accent
 .try:hover { border-color: var(--accent); background: var(--accent-soft); }
 .try::before { content: "\201C"; color: var(--accent); margin-right: 2px; }
 .try::after { content: "\201D"; color: var(--accent); }
-.mode { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line-2); border-radius: 12px; padding: 4px; gap: 4px; }
+.mode { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--field); border-radius: 12px; padding: 4px; gap: 4px; }
 .mode label { position: relative; display: grid; gap: 2px; padding: 10px 12px; border-radius: 9px; cursor: pointer; }
-.mode label:has(input:checked) { background: var(--bg-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+.mode label:has(input:checked) { background: var(--bg-3); box-shadow: inset 0 0 0 2px var(--accent); }
 .mode label:has(input:disabled) { cursor: not-allowed; opacity: 0.55; }
 .mode label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .mode input { position: absolute; opacity: 0; pointer-events: none; }
@@ -154,7 +156,7 @@ input, select, textarea { caret-color: var(--accent); accent-color: var(--accent
 .field { display: grid; gap: 7px; min-width: 0; }
 .field > label, .field > .lbl, .lbl-row label { font-weight: 600; font-size: 0.9rem; }
 .lbl-row { display: flex; justify-content: space-between; gap: 10px; font-size: 0.9rem; }
-.input, .select, .textarea { font: inherit; font-size: 0.97rem; color: var(--fg); background: var(--bg); border: 1px solid var(--line-2); border-radius: 10px; padding: 10px 12px; width: 100%; min-height: 44px; transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease); }
+.input, .select, .textarea { font: inherit; font-size: 0.97rem; color: var(--fg); background: var(--bg); border: 1px solid var(--field); border-radius: 10px; padding: 10px 12px; width: 100%; min-height: 44px; transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease); }
 .input::placeholder, .textarea::placeholder { color: var(--muted); opacity: 1; }
 .input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .textarea { min-height: 76px; resize: vertical; }

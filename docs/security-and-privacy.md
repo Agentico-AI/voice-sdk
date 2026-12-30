@@ -45,10 +45,10 @@ Voice SDK doesn't store audio or transcripts anywhere. The server routes return 
 ## The demo on this site
 
 - Local mode is the default and costs nothing: speech and planning happen in your browser.
-- Best accuracy uses the `private` preset, and only when the server is switched on. It allows 10 commands a minute and 50 a day per visitor, recordings of up to 15 seconds, and a daily cap across everyone. When the cap is used up, the demo switches back to Local.
-- Bot protection runs before any paid call.
+- Best accuracy uses the `private` preset, and only when the server is switched on. It allows 10 commands a minute and 50 a day per visitor (tracked by a signed session cookie and a hashed IP), WAV recordings of up to 15 seconds, and a daily cap across everyone. What you say and the names and values of the controls on screen go to the models with zero data retention. When the cap is used up, the demo switches back to Local.
+- Bot protection runs before every paid call, and paid mode stays off unless it's set up.
 - Nothing you say or type is stored or logged. The demo keeps counts only, against a hashed IP address.
-- The demo app's data lives in your browser tab and resets every session.
+- The demo app's data lives in this tab's session storage and is cleared when you close the tab. Use made-up details.
 
 ## Reporting a problem
 

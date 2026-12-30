@@ -1,33 +1,57 @@
 import { AbuseLog, hashIp, ipFrom } from "./abuse";
 import { DemoGuard, dailyCallsFromEnv } from "./limits";
+import { readSession, sessionCookie } from "./session";
 import { storeFromEnv } from "./store";
 
 /** One guard per server instance, built from env vars. Server only. */
 
 const env = process.env;
+const production = env.NODE_ENV === "production";
 const store = storeFromEnv(env);
-export const guard = new DemoGuard({
-  store,
-  limits: { dailyCalls: dailyCallsFromEnv(env) },
-  // Memory counters reset per instance, so production only takes paid calls with Redis or KV.
-  requireSharedStore: env.NODE_ENV === "production",
-});
-export const abuse = new AbuseLog({ store, webhookUrl: env.SLACK_ABUSE_WEBHOOK_URL || undefined });
+const secret = env.VOICE_DEMO_HASH_SALT ?? "";
 
-// Without a configured salt, a random one per instance: hashes still can't be turned back into IPs.
-const salt = env.VOICE_DEMO_HASH_SALT || crypto.randomUUID();
-
-export async function whoFrom(request: Request) {
-  const session = request.headers.get("x-demo-session") ?? undefined;
-  return { ip: await hashIp(ipFrom(request), salt), session: session && /^[a-z0-9-]{8,64}$/i.test(session) ? session : undefined };
+/**
+ * What paid mode needs beyond a daily cap above 0. In production: shared counters (Redis or
+ * KV), BotID switched on, and a secret for hashing IPs and signing sessions. Without any of
+ * them it stays off. In dev, memory counters and no BotID are fine.
+ */
+export function paidReady(): boolean {
+  if (!production) return true;
+  return store.shared && botIdOn() && secret.length >= 16;
 }
 
-/** Bot protection with Vercel BotID. Inert unless VOICE_DEMO_BOTID=1. */
-export async function isBot(): Promise<boolean> {
-  if (env.VOICE_DEMO_BOTID !== "1") return false;
-  const { checkBotId } = await import("botid/server");
-  const verdict = await checkBotId();
-  return verdict.isBot;
+export const guard = new DemoGuard({ store, limits: { dailyCalls: dailyCallsFromEnv(env) }, ready: paidReady });
+export const abuse = new AbuseLog({ store, webhookUrl: env.SLACK_ABUSE_WEBHOOK_URL || undefined });
+
+// Dev only: a fixed placeholder so local sessions survive a restart. Production refuses without a real one.
+const signingSecret = () => secret || "dev-only-not-a-secret";
+
+export async function whoFrom(request: Request): Promise<{ ip: string; session?: string }> {
+  return { ip: await hashIp(ipFrom(request), signingSecret()), session: await readSession(request, signingSecret()) };
+}
+
+/** A fresh signed session cookie, for /status to hand out when the browser has none. */
+export function newSessionCookie() {
+  return sessionCookie(signingSecret(), production);
+}
+
+export function botIdOn(): boolean {
+  return env.VOICE_DEMO_BOTID === "1" && env.NEXT_PUBLIC_VOICE_DEMO_BOTID === "1";
+}
+
+/**
+ * Vercel BotID. Fails closed: in production a call only goes through when BotID is on and says
+ * it's a person. In dev, with BotID off, calls go through.
+ */
+export async function passesBotCheck(): Promise<boolean> {
+  if (!botIdOn()) return !production;
+  try {
+    const { checkBotId } = await import("botid/server");
+    const verdict = await checkBotId();
+    return !verdict.isBot;
+  } catch {
+    return false;
+  }
 }
 
 /** Can the server make Gateway calls at all? Same check voiceRoutes uses by default. */

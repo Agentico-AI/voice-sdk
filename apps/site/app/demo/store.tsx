@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 /**
  * The demo's fake data. It lives in this browser tab only (sessionStorage) and starts fresh every
- * session. Nothing here is sent anywhere.
+ * session. In Best accuracy mode, control names and values on screen go to the planner with each request, so the copy asks for made-up details.
  */
 
 export const STATUSES = ["To do", "Doing", "Done"] as const;

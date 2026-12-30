@@ -36,7 +36,7 @@ export default function Clients() {
             <Dialog.Content className="d-dialog panel" aria-describedby={`${id}-desc`}>
               <Dialog.Title>Add client</Dialog.Title>
               <Dialog.Description id={`${id}-desc`} className="note">
-                Pretend data, kept in this tab only.
+                Pretend data, kept in this tab. Use a made-up name.
               </Dialog.Description>
               <form
                 className="d-form"

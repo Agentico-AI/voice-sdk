@@ -35,7 +35,7 @@ export function ModeSwitch({ mode, setMode, server, notice, compact }: { mode: M
           {server === "checking" ? "Checking the server..." : "Best accuracy is switched off on this server for now. Local mode does everything here for free."}
         </p>
       ) : mode === "accuracy" ? (
-        <p className="note">Up to 10 commands a minute and 50 a day. Nothing you say is stored.</p>
+        <p className="note">Up to 10 commands a minute and 50 a day. What you say and the controls on screen go through our server with zero data retention, and nothing is kept. Use made-up details.</p>
       ) : (
         <p className="note">The first time you talk, your browser downloads a 26 MB speech model once.</p>
       )}
