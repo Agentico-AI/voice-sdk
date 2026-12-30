@@ -2,11 +2,24 @@
 
 [![npm](https://img.shields.io/npm/v/@agentico-ai/voice-sdk/beta?label=npm%20beta)](https://www.npmjs.com/package/@agentico-ai/voice-sdk) [![CI](https://github.com/Agentico-AI/voice-sdk/actions/workflows/ci.yml/badge.svg)](https://github.com/Agentico-AI/voice-sdk/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/licence-MIT-blue)](./LICENSE)
 
-Voice navigation for any web app. Say "open the brand, set creativity to wild and click Generate" and it does it: it reads your page the way a screen reader does, plans the steps, asks before anything risky, and reads back what it did. MIT licensed.
+Voice navigation and form filling for any web app. Say "open the brand, set creativity to wild and click Generate" and it does it: it reads your page the way a screen reader does, plans the steps, asks before anything risky, and tells you what it did. It's for moving around your app and filling in fields, not for generating content: your app's own features do that. MIT licensed.
 
 > Beta. Install with `@beta` until 0.1.0 ships.
 
-## Quickstart (Next.js, 3 steps)
+## Quickstart: no server (1 step)
+
+```html
+<script src="https://unpkg.com/@agentico-ai/voice-sdk@beta/dist/voice.global.js"></script>
+<voice-button speech="local"></voice-button>
+```
+
+That's it. Speech is turned into text on the user's own machine by [Moonshine](https://huggingface.co/onnx-community/moonshine-base-ONNX), running in the browser, and the built-in planner works out the clicks and typing. No server, no keys, no cost, and audio never leaves the machine. The model downloads once on first use (about 60 MB, or 26 MB with `local: { model: "moonshine-tiny" }`) and the browser caches it. English only.
+
+In React, `<VoiceButton speech="local" />` does the same. With the default `speech: "auto"`, local speech is used whenever your server has no speech set up.
+
+## Quickstart with your server (Next.js, 3 steps)
+
+For multi-step requests in your own words, and the best accuracy, add a server route with AI Gateway.
 
 ```bash
 npm i @agentico-ai/voice-sdk@beta ai zod
@@ -20,13 +33,13 @@ export const { GET, POST } = voiceRoutes();
 <VoiceButton />  // from "@agentico-ai/voice-sdk/react", in any client component
 ```
 
-In production, pass `voiceRoutes({ auth: (req) => ... })` so only signed-in users can spend your Gateway credit (calls are refused without it). Set `AI_GATEWAY_API_KEY` for AI Gateway speech and planning. Without it, Voice SDK uses the browser's free speech (Web Speech API) and its built-in planner.
+In production, pass `voiceRoutes({ auth: (req) => ... })` so only signed-in users can spend your Gateway credit (calls are refused without it). Set `AI_GATEWAY_API_KEY` for AI Gateway speech and planning. Without it, Voice SDK uses local speech in the browser and its built-in planner.
 
 ## Any frontend, one script tag
 
 ```html
 <script src="https://unpkg.com/@agentico-ai/voice-sdk/dist/voice.global.js"></script>
-<voice-button speech="browser"></voice-button>
+<voice-button></voice-button>
 ```
 
 Works in plain HTML, Vue, Svelte, Angular, Tauri and Rust/WASM frontends (Leptos, Yew, Dioxus), because it's a standard custom element over the DOM.
@@ -68,6 +81,19 @@ In the browser, `beforePlan(request, page)` runs before anything goes to the pla
 
 Names are worked out like a screen reader does. They include the text of `aria-labelledby` and `aria-describedby` targets, which can sit anywhere on the page, outside the control. So a check for secrets has to look at the resolved names in `page.controls`, not just the control's own text.
 
+## Local speech
+
+| Option | What it does |
+|---|---|
+| `speech: "local"` | Always local. `"auto"` uses your server's speech if it's set up, else local, else the browser's recogniser |
+| `local: { model }` | `"moonshine-base"` (default, about 60 MB) or `"moonshine-tiny"` (about 26 MB), or a Hugging Face model id |
+| `local: { device }` | `"auto"` (GPU via WebGPU when available, else CPU), `"webgpu"` or `"wasm"` |
+| `local: { transformersUrl }` | Where transformers.js loads from. Default: a pinned jsDelivr URL. Self-host it for a strict CSP |
+| `local: { worker }` | Make the worker yourself, if your bundler needs it |
+| `local: false` | No local speech, so `"auto"` falls back to the browser's recogniser |
+
+`preloadLocalSpeech()` starts the download early, for example when someone turns voice on. The model files come from Hugging Face and transformers.js from jsDelivr, so a strict `connect-src` or `script-src` needs those (or your own copies). The CPU runs faster when the page is cross-origin isolated (COOP and COEP headers). If local speech can't load in `"auto"` mode, it falls back to the browser's recogniser, which sends audio to Google or Microsoft: pass `local` options with `speech: "local"` to stay fully local. The Moonshine English models are MIT licensed, and transformers.js is Apache-2.0.
+
 ## Imports (one package)
 
 | Package | What |
@@ -80,7 +106,7 @@ ESM and CommonJS builds are both included, so `require()` and loaders like tsx w
 
 ## Browser support
 
-Gateway mode works wherever `MediaRecorder` does (Chrome, Edge, Safari, Firefox). Browser mode needs the Web Speech API: Chrome, Edge and Safari yes; **Firefox has no speech recognition**, so it falls back to typing. Chrome's recognition sends audio to Google unless on-device recognition is available.
+Gateway mode works wherever `MediaRecorder` does (Chrome, Edge, Safari, Firefox). Local mode needs `MediaRecorder`, Web Workers and WebAssembly, so it also works in Firefox; WebGPU (Chrome, Edge, recent Safari) makes it faster. Browser mode needs the Web Speech API: Chrome, Edge and Safari yes; **Firefox has no speech recognition**, so it falls back to typing. Chrome's recognition sends audio to Google unless on-device recognition is available.
 
 ## Develop
 

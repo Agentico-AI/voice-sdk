@@ -63,7 +63,8 @@
       }
     },
     "./voice.js": "./dist/voice.global.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./local-worker": "./dist/local-worker.js"
   },
   "unpkg": "./dist/voice.global.js",
   "jsdelivr": "./dist/voice.global.js",

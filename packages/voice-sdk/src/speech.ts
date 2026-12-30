@@ -31,10 +31,13 @@ export interface EarHandlers {
   onLevel?: (level: number) => void;
   onError: (error: SpeechFailure) => void;
   onTranscribing?: () => void;
+  /** Local speech is downloading its model: 0 to 1, or undefined when the size isn't known yet. */
+  onLoading?: (progress: number | undefined) => void;
+  onReady?: () => void;
 }
 
 export interface Ear {
-  readonly kind: "gateway" | "browser";
+  readonly kind: "gateway" | "browser" | "local";
   open(): Promise<void>;
   close(): void;
   /** Wait for the next thing the user says. */

@@ -10,9 +10,9 @@ const LOOKALIKES: Record<string, string> = {
 
 /** Lowercase, fold accents, fullwidth letters and lookalikes, keep letters, digits and spaces. */
 export function normalise(text: string): string {
-  let out = text.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  let out = text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   out = out.replace(/[^\x00-\x7f]/g, (ch) => LOOKALIKES[ch] ?? ch);
-  out = out.replace(/[​-‍﻿]/g, "");
+  out = out.replace(/[\u200b-\u200d\ufeff]/g, "");
   return out.replace(/[^a-z0-9%]+/g, " ").trim();
 }
 
