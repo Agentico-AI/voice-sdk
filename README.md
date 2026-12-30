@@ -88,11 +88,12 @@ Names are worked out like a screen reader does. They include the text of `aria-l
 | `speech: "local"` | Always local. `"auto"` uses your server's speech if it's set up, else local, else the browser's recogniser |
 | `local: { model }` | `"moonshine-base"` (default, about 60 MB) or `"moonshine-tiny"` (about 26 MB), or a Hugging Face model id |
 | `local: { device }` | `"auto"` (GPU via WebGPU when available, else CPU), `"webgpu"` or `"wasm"` |
+| `local: { revision }` | Pin the model to a Hugging Face commit or tag, so an upstream change can't alter it. Default `main` |
 | `local: { transformersUrl }` | Where transformers.js loads from. Default: a pinned jsDelivr URL. Self-host it for a strict CSP |
 | `local: { worker }` | Make the worker yourself, if your bundler needs it |
 | `local: false` | No local speech, so `"auto"` falls back to the browser's recogniser |
 
-`preloadLocalSpeech()` starts the download early, for example when someone turns voice on. The model files come from Hugging Face and transformers.js from jsDelivr, so a strict `connect-src` or `script-src` needs those (or your own copies). The CPU runs faster when the page is cross-origin isolated (COOP and COEP headers). If local speech can't load in `"auto"` mode, it falls back to the browser's recogniser, which sends audio to Google or Microsoft: pass `local` options with `speech: "local"` to stay fully local. The Moonshine English models are MIT licensed, and transformers.js is Apache-2.0.
+`preloadLocalSpeech()` (from the core or `/react`) starts the download early, for example when someone turns voice on. If the app only uses local speech, pass `speech: false` to `voiceRoutes` so `/transcribe` and `/speak` are switched off. The model files come from Hugging Face and transformers.js from jsDelivr, so a strict `connect-src` or `script-src` needs those (or your own copies). The CPU runs faster when the page is cross-origin isolated (COOP and COEP headers). If local speech can't load in `"auto"` mode, it falls back to the browser's recogniser, which sends audio to Google or Microsoft: pass `local` options with `speech: "local"` to stay fully local. The Moonshine English models are MIT licensed, and transformers.js is Apache-2.0.
 
 ## Imports (one package)
 

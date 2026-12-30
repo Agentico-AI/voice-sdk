@@ -533,14 +533,14 @@ export class VoiceController {
       if (gen !== this.startGen) return;
       if (local && !local.localSpeechSupport()) local = undefined;
       if (!local && this.options.speech === "local") {
-        ui?.setMessage("This browser can't run local speech. Type what you want instead.");
+        ui?.setMessage(this.options.typing === false ? "This browser can't run local speech." : "This browser can't run local speech. Type what you want instead.");
         ui?.focusInput();
         return;
       }
     }
     const support = browserSpeechSupport();
     if (!useGateway && !local && !support.stt) {
-      ui?.setMessage("This browser can't listen. Type what you want instead.");
+      ui?.setMessage(this.options.typing === false ? "This browser can't listen." : "This browser can't listen. Type what you want instead.");
       ui?.focusInput();
       return;
     }

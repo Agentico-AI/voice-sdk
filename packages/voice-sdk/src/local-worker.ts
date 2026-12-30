@@ -22,7 +22,7 @@ async function hasWebGPU(): Promise<boolean> {
   }
 }
 
-async function load(lib: string, model: string, device: string): Promise<string> {
+async function load(lib: string, model: string, device: string, revision?: string): Promise<string> {
   const mod = (await import(/* webpackIgnore: true */ /* @vite-ignore */ lib)) as {
     pipeline: (task: string, model: string, opts: Record<string, unknown>) => Promise<Asr>;
     env: { allowLocalModels?: boolean; backends?: { onnx?: { wasm?: { numThreads?: number } } } };
@@ -31,7 +31,7 @@ async function load(lib: string, model: string, device: string): Promise<string>
   const progress_callback = (p: unknown) => ctx.postMessage({ type: "progress", ...(p as object) });
   if (device !== "wasm" && (await hasWebGPU())) {
     try {
-      asr = await mod.pipeline("automatic-speech-recognition", model, { device: "webgpu", dtype: { encoder_model: "fp32", decoder_model_merged: "q4" }, progress_callback });
+      asr = await mod.pipeline("automatic-speech-recognition", model, { device: "webgpu", dtype: { encoder_model: "fp32", decoder_model_merged: "q4" }, progress_callback, ...(revision ? { revision } : {}) });
       return "webgpu";
     } catch {
       asr = undefined; // fall back to the CPU
@@ -39,15 +39,15 @@ async function load(lib: string, model: string, device: string): Promise<string>
   }
   const threads = ctx.crossOriginIsolated ? Math.max(1, Math.min(8, (ctx.navigator.hardwareConcurrency || 4) - 2)) : 1;
   if (mod.env.backends?.onnx?.wasm) mod.env.backends.onnx.wasm.numThreads = threads;
-  asr = await mod.pipeline("automatic-speech-recognition", model, { device: "wasm", dtype: "q8", progress_callback });
+  asr = await mod.pipeline("automatic-speech-recognition", model, { device: "wasm", dtype: "q8", progress_callback, ...(revision ? { revision } : {}) });
   return `wasm x${threads}`;
 }
 
 ctx.onmessage = async (e: MessageEvent) => {
-  const m = e.data as { type: string; id?: number; lib?: string; model?: string; device?: string; audio?: Float32Array };
+  const m = e.data as { type: string; id?: number; lib?: string; model?: string; revision?: string; device?: string; audio?: Float32Array };
   if (m.type === "load") {
     try {
-      const used = await load(m.lib!, m.model!, m.device ?? "auto");
+      const used = await load(m.lib!, m.model!, m.device ?? "auto", m.revision);
       await asr!(new Float32Array(16000)); // warm up, so the first real request isn't slow
       ctx.postMessage({ type: "ready", device: used });
     } catch (err) {
