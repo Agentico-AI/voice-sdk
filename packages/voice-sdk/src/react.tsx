@@ -9,6 +9,13 @@ import type { Command, VoiceController, VoiceOptions, VoiceState } from "./index
  */
 
 export type { Command, VoiceOptions, VoiceState } from "./index";
+export type { LocalSpeechOptions } from "./local";
+
+/** Start downloading the local speech model early, e.g. when the user turns voice on. Loads lazily. */
+export async function preloadLocalSpeech(options?: import("./local").LocalSpeechOptions, onProgress?: (p: number | undefined) => void): Promise<void> {
+  const local = await import("./local");
+  return local.preloadLocalSpeech(options, onProgress);
+}
 
 export interface UseVoice {
   state: VoiceState;

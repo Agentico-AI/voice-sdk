@@ -18,6 +18,8 @@ const MODELS: Record<string, string> = {
 export interface LocalSpeechOptions {
   /** "moonshine-base" (default, more accurate) or "moonshine-tiny" (smaller download), or a Hugging Face model id. */
   model?: string;
+  /** Pin the model's Hugging Face revision (a commit hash or tag). Default "main". */
+  revision?: string;
   /** "auto" (default) uses the GPU when it can, else the CPU. */
   device?: "auto" | "webgpu" | "wasm";
   /** Where to load transformers.js from. Default: a pinned jsDelivr URL. */
@@ -114,7 +116,7 @@ class MoonshineWorker implements Transcriber {
         reject(new SpeechFailure("Couldn't start local speech.", "unsupported"));
       };
       const model = MODELS[this.options.model ?? "moonshine-base"] ?? this.options.model ?? MODELS["moonshine-base"]!;
-      worker.postMessage({ type: "load", lib: this.options.transformersUrl ?? TRANSFORMERS_URL, model, device: this.options.device ?? "auto" });
+      worker.postMessage({ type: "load", lib: this.options.transformersUrl ?? TRANSFORMERS_URL, model, revision: this.options.revision, device: this.options.device ?? "auto" });
     });
     return this.loading;
   }
@@ -144,7 +146,7 @@ class MoonshineWorker implements Transcriber {
 let shared: MoonshineWorker | undefined;
 let sharedKey = "";
 function sharedTranscriber(options: LocalSpeechOptions): MoonshineWorker {
-  const key = JSON.stringify([options.model, options.device, options.transformersUrl]);
+  const key = JSON.stringify([options.model, options.revision, options.device, options.transformersUrl]);
   if (!shared || (key !== sharedKey && !options.worker)) {
     shared?.shutdown();
     shared = new MoonshineWorker(options);

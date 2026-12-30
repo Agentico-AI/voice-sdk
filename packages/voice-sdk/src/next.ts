@@ -105,6 +105,8 @@ export class VoiceRefusal extends Error {
 export type VoiceAction = "transcribe" | "speak" | "plan" | "tool";
 
 export interface VoiceRouteOptions {
+  /** Set false when the app only uses local or browser speech: /transcribe and /speak answer 404, and /status reports speech: false. */
+  speech?: boolean;
   /** Return false to refuse (401). Runs before every call. Without it, production refuses every call unless allowAnonymous is set. */
   auth?: (request: Request) => boolean | Promise<boolean>;
   /** Allow calls with no auth check in production. Only for a public demo with its own spend limits. */
@@ -490,6 +492,7 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     const refusedAuth = await gate(request);
     if (refusedAuth) return refusedAuth;
     if (!(await allowed(request))) return json({ error: "Sign in first." }, 401);
+    if ((action === "transcribe" || action === "speak") && options.speech === false) return json({ error: "Not found." }, 404);
     if ((action === "transcribe" || action === "speak" || action === "plan") && !configured(request)) return json({ error: "Voice isn't set up on the server." }, 503);
     try {
       switch (action) {
@@ -528,7 +531,7 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     if (refusedAuth) return refusedAuth;
     if (!(await allowed(request))) return json({ speech: false, plan: false, tools: false }, 401);
     const ok = configured(request);
-    return json({ speech: ok, plan: ok, tools: !!options.tools });
+    return json({ speech: ok && options.speech !== false, plan: ok, tools: !!options.tools });
   }
 
   return { GET, POST };
