@@ -21,7 +21,7 @@ svg { width: 16px; height: 16px; }
 const MIC_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 
 export class VoiceButtonElement extends BaseElement {
-  static observedAttributes = ["speech", "endpoint", "agent", "lang", "label", "mode", "hotkey", "talk-key", "toggle-key"];
+  static observedAttributes = ["speech", "endpoint", "agent", "lang", "label", "mode", "hotkey", "talk-key", "toggle-key", "preset"];
   voice?: VoiceController;
   private _commands: Command[] = [];
   private button?: HTMLButtonElement;
@@ -100,6 +100,8 @@ export class VoiceButtonElement extends BaseElement {
     const fromAttrs: VoiceOptions = {};
     const speech = this.getAttribute("speech") as SpeechMode | null;
     if (speech) fromAttrs.speech = speech;
+    const preset = this.getAttribute("preset") as VoiceOptions["preset"] | null;
+    if (preset) fromAttrs.preset = preset;
     const endpoint = this.getAttribute("endpoint");
     if (endpoint) fromAttrs.endpoint = endpoint;
     const lang = this.getAttribute("lang");

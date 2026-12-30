@@ -198,6 +198,8 @@ export class GatewayEar implements Ear {
   private mic: MicListener;
   private closed = false;
   private inflight = new Set<AbortController>();
+  /** Words to send as speech hints with each recording (x-voice-keywords). */
+  keywords?: () => string[];
 
   constructor(
     private readonly endpoint: string,
@@ -265,7 +267,10 @@ export class GatewayEar implements Ear {
       const audio = this.format === "wav" ? await recordingToWav(blob).catch(() => blob) : blob;
       if (this.closed || ctrl.signal.aborted) return;
       this.handlers.onAudio?.(audio);
-      const res = await this.fetchImpl(`${this.endpoint}/transcribe`, { method: "POST", headers: { "content-type": audio.type || "audio/webm" }, body: audio, signal: ctrl.signal });
+      const headers: Record<string, string> = { "content-type": audio.type || "audio/webm" };
+      const words = this.keywords?.() ?? [];
+      if (words.length) headers["x-voice-keywords"] = encodeURIComponent(JSON.stringify(words));
+      const res = await this.fetchImpl(`${this.endpoint}/transcribe`, { method: "POST", headers, body: audio, signal: ctrl.signal });
       const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
       if (this.closed || ctrl.signal.aborted) return; // Stop was pressed while it was transcribing
       if (res.status === 422) {

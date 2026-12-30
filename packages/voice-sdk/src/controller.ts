@@ -11,6 +11,15 @@ import type { AgentOptions, Command, Control, Listener, Plan, VoiceEvents, Voice
 
 export interface VoiceOptions {
   /**
+   * Sensible settings in one word (see the README's "Recommended models"):
+   * "private" and "accuracy": your server's speech only, never the browser's. Pair with the same
+   * preset in voiceRoutes. "local": speech in the browser and the built-in planner, no server.
+   * "hybrid": speech in the browser, planning on your server.
+   */
+  preset?: "private" | "accuracy" | "local" | "hybrid";
+  /** Send the words on screen and in your commands as hints to the speech model. Default true. */
+  speechHints?: boolean;
+  /**
    * "auto" (default): your Gateway routes, falling back to the browser's speech if they fail.
    * "gateway": your routes only, never the browser's speech. "browser": free, no key. "none": typing only.
    */
@@ -256,7 +265,12 @@ export class VoiceController {
   };
 
   constructor(options: VoiceOptions = {}) {
-    this.options = { speech: "auto", endpoint: "/api/voice", planner: "auto", ui: true, speakBack: true, ...options };
+    const presetDefaults: Partial<VoiceOptions> =
+      options.preset === "private" || options.preset === "accuracy" ? { speech: "gateway" }
+      : options.preset === "local" ? { speech: "local", planner: "local" }
+      : options.preset === "hybrid" ? { speech: "local", planner: "model" }
+      : {};
+    this.options = { speech: "auto", endpoint: "/api/voice", planner: "auto", ui: true, speakBack: true, ...presetDefaults, ...options };
     this.commands = [...(options.commands ?? [])];
     this.handsfree = options.mode !== "push";
     const legacy = options.hotkey;
@@ -569,7 +583,7 @@ export class VoiceController {
     }
     this.ear?.close();
     const ear: Ear = useGateway
-      ? new GatewayEar(this.options.endpoint, this.earHandlers(), this.fetcher(), !this.handsfree, this.options.audioUpload ?? "wav")
+      ? this.withHints(new GatewayEar(this.options.endpoint, this.earHandlers(), this.fetcher(), !this.handsfree, this.options.audioUpload ?? "wav"))
       : local
         ? new local.LocalEar(this.earHandlers(), !this.handsfree, this.options.local || {})
         : new BrowserEar(this.earHandlers(), this.lang());
@@ -640,6 +654,23 @@ export class VoiceController {
   }
 
   /** The app's own words: what's on screen, its commands, and any extra vocabulary it gave. */
+  private withHints(ear: GatewayEar): GatewayEar {
+    if (this.options.speechHints !== false) ear.keywords = () => this.hintWords();
+    return ear;
+  }
+
+  /** Short words and names worth hinting to the speech model: no emails, links or long numbers. */
+  private hintWords(): string[] {
+    const out = new Set<string>();
+    for (const w of this.vocabulary()) {
+      const t = w.trim().replace(/\s+/g, " ");
+      if (t.length < 2 || t.length > 40 || /@|\d{4,}|https?:/i.test(t)) continue;
+      out.add(t);
+      if (out.size >= 150) break;
+    }
+    return [...out];
+  }
+
   private vocabulary(): string[] {
     const words: string[] = [...(this.options.vocabulary ?? [])];
     for (const c of this.commands) {

@@ -38,6 +38,56 @@ export const DEFAULT_MODELS: VoiceModels = {
 
 const usesGateway = (m: unknown) => typeof m === "string";
 
+/**
+ * Model presets (researched 30 Dec 2026, see the README's "Recommended models").
+ * - "private" (default): zero data retention and no training are required on every Gateway call.
+ *   MAI-Transcribe-2.5 ties for the best accuracy on Artificial Analysis and is the only top
+ *   speech-to-text model with audited ZDR on AI Gateway.
+ * - "accuracy": ElevenLabs Scribe v3 for listening. Marginally more accurate, twice the price, no ZDR.
+ * - "open": the same models as "private", without forcing ZDR (for models you bring that lack it).
+ */
+export type VoicePreset = "private" | "accuracy" | "open";
+export const PRESETS: Record<VoicePreset, { models: Partial<VoiceModels>; zdr: boolean }> = {
+  private: { models: {}, zdr: true },
+  accuracy: { models: { stt: "elevenlabs/scribe-v3" }, zdr: false },
+  open: { models: {}, zdr: false },
+};
+
+type ProviderOptions = Record<string, Record<string, unknown>>;
+function mergeOptions(...parts: (ProviderOptions | undefined)[]): ProviderOptions | undefined {
+  const out: ProviderOptions = {};
+  for (const p of parts) for (const [k, v] of Object.entries(p ?? {})) out[k] = { ...out[k], ...v };
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Speech models that take keyword hints, and how. */
+function keywordOptions(stt: unknown, words: string[]): ProviderOptions | undefined {
+  if (!words.length || typeof stt !== "string") return undefined;
+  if (stt.startsWith("microsoft/mai-transcribe")) return { azure: { phraseList: { phrases: words } } };
+  return undefined;
+}
+
+/** Keyword hints from the client: a JSON array in x-voice-keywords. Short terms only, no emails or long numbers. */
+export function readKeywords(request: Request, max = 200): string[] {
+  const raw = request.headers.get("x-voice-keywords");
+  if (!raw || raw.length > 4000) return [];
+  try {
+    const list = JSON.parse(decodeURIComponent(raw)) as unknown;
+    if (!Array.isArray(list)) return [];
+    const seen = new Set<string>();
+    for (const w of list) {
+      if (typeof w !== "string") continue;
+      const t = w.trim().replace(/\s+/g, " ");
+      if (t.length < 2 || t.length > 40 || /@|\d{4,}|https?:/i.test(t)) continue;
+      seen.add(t);
+      if (seen.size >= max) break;
+    }
+    return [...seen];
+  } catch {
+    return [];
+  }
+}
+
 export interface ToolInfo {
   name: string;
   /** A friendly name for the confirm question, e.g. "Add a domain". Default: the name. */
@@ -105,6 +155,12 @@ export class VoiceRefusal extends Error {
 export type VoiceAction = "transcribe" | "speak" | "plan" | "tool";
 
 export interface VoiceRouteOptions {
+  /** "private" (default): require zero data retention and no training. "accuracy": Scribe v3 for listening. "open": no ZDR requirement. */
+  preset?: VoicePreset;
+  /** Keep planning in one region, e.g. "au" for Australia (Claude Haiku 5.5 runs in Sydney). Speech has no AU region yet. */
+  region?: "au" | "us" | "eu" | "jp";
+  /** Words the speech model should expect (product names, record names). Merged with the client's on-screen words. false turns hints off. */
+  keywords?: string[] | false;
   /** Set false when the app only uses local or browser speech: /transcribe and /speak answer 404, and /status reports speech: false. */
   speech?: boolean;
   /** Return false to refuse (401). Runs before every call. Without it, production refuses every call unless allowAnonymous is set. */
@@ -280,12 +336,20 @@ function actionFrom(request: Request, params?: Record<string, unknown>): string 
 }
 
 export function voiceRoutes(options: VoiceRouteOptions = {}) {
-  const models: VoiceModels = { ...DEFAULT_MODELS, ...options.models };
+  const preset = PRESETS[options.preset ?? "private"] ?? PRESETS.private;
+  const models: VoiceModels = { ...DEFAULT_MODELS, ...preset.models, ...options.models };
+  const gatewayFor = (model: unknown, plan = false): ProviderOptions | undefined => {
+    if (!usesGateway(model)) return undefined;
+    const g: Record<string, unknown> = {};
+    if (preset.zdr) Object.assign(g, { zeroDataRetention: true, disallowPromptTraining: true });
+    if (plan && options.region) g.inferenceRegion = { scope: "zone", geoRegion: options.region };
+    return Object.keys(g).length ? { gateway: g } : undefined;
+  };
   const processEnv = typeof process !== "undefined" ? process.env : ({} as Record<string, string | undefined>);
   // useEnv: false ignores VOICE_STT_MODEL, VOICE_TTS_MODEL, VOICE_TTS_VOICE and VOICE_PLAN_MODEL.
   const env = options.useEnv === false ? ({ NODE_ENV: processEnv.NODE_ENV } as Record<string, string | undefined>) : processEnv;
   // Env overrides only fill in models the app didn't set, so the app's own config always wins.
-  if (env.VOICE_STT_MODEL && !options.models?.stt) models.stt = env.VOICE_STT_MODEL;
+  if (env.VOICE_STT_MODEL && !options.models?.stt && !preset.models.stt) models.stt = env.VOICE_STT_MODEL;
   if (env.VOICE_TTS_MODEL && !options.models?.tts) models.tts = env.VOICE_TTS_MODEL;
   // The app choosing a speech model, or naming no voice on purpose, also beats the env voice.
   if (env.VOICE_TTS_VOICE && !options.models?.tts && !(options.models && "voice" in options.models)) models.voice = env.VOICE_TTS_VOICE;
@@ -377,7 +441,7 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     if (audio.byteLength > maxAudio) return json({ error: "That recording is too long. Keep it under a minute." }, 413);
     const usage = await reserveFor("transcribe", request, { size: audio.byteLength });
     if (usage instanceof Response) return usage;
-    const result = await paid(usage, () => ai.transcribe({ model: models.stt, audio, abortSignal: AbortSignal.timeout(timeoutMs), providerOptions: options.providerOptions?.transcribe as never }));
+    const result = await paid(usage, () => ai.transcribe({ model: models.stt, audio, abortSignal: AbortSignal.timeout(timeoutMs), providerOptions: mergeOptions(gatewayFor(models.stt), options.keywords === false ? undefined : keywordOptions(models.stt, [...(options.keywords ?? []), ...readKeywords(request)].slice(0, 1000)), options.providerOptions?.transcribe) as never }));
     await usage?.record?.({ seconds: result.durationInSeconds });
     const text = cleanTranscript(result.text);
     if (!text) return json({ error: "Didn't catch that. Try again, a little closer to the mic." }, 422);
@@ -393,7 +457,7 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
     const text = body.data.text.slice(0, maxSpeak);
     const usage = await reserveFor("speak", request, { size: text.length, ...replyInfo(request) });
     if (usage instanceof Response) return usage;
-    const speech = await paid(usage, () => ai.generateSpeech({ model: models.tts, voice: models.voice, text, abortSignal: AbortSignal.timeout(timeoutMs), providerOptions: options.providerOptions?.speech as never }));
+    const speech = await paid(usage, () => ai.generateSpeech({ model: models.tts, voice: models.voice, text, abortSignal: AbortSignal.timeout(timeoutMs), providerOptions: mergeOptions(gatewayFor(models.tts), options.providerOptions?.speech) as never }));
     await usage?.record?.({ characters: text.length });
     return new Response(new Blob([new Uint8Array(speech.audio.uint8Array)]), { headers: { "content-type": speech.audio.mediaType || "audio/mpeg", "cache-control": "no-store" } });
   }
@@ -430,7 +494,7 @@ export function voiceRoutes(options: VoiceRouteOptions = {}) {
       output: Output.object({ schema: PLAN }),
       maxOutputTokens: options.maxOutputTokens ?? 800,
       abortSignal: AbortSignal.timeout(timeoutMs),
-      providerOptions: options.providerOptions?.plan as never,
+      providerOptions: mergeOptions(gatewayFor(models.plan, true), options.providerOptions?.plan) as never,
     }));
     await usage?.record?.(result.usage);
     const plan = result.output as z.infer<typeof PLAN>;
