@@ -60,6 +60,8 @@ Works in plain HTML, Vue, Svelte, Angular, Tauri and Rust/WASM frontends (Leptos
 - **Dropdowns.** Native selects and custom ones (Radix Select and the like) are read with their choices and set by name: it opens the list and clicks the option.
 - **Only what you mentioned.** A dropdown, tick box, switch, radio or slider is only changed when the request names it or the value. "It's registered for GST" ticks the GST box and leaves Type alone. Turn it off with `agent: { requireMention: false }`. Add your app's own risky words with `agent: { riskWords: ["pause all"] }` (they cover clicks and toggles, not typing into a field), change the panel's typing hint with `placeholder`, or hide the text box and Go button with `typing: false`.
 - **Plays well with dialogs.** Clicking or typing in the voice panel doesn't close an open Radix, shadcn or similar dialog. Move the panel with `uiPosition: "bottom-left"`.
+- **Themeable.** Set CSS variables on `voice-overlay`: `--voice-bg`, `--voice-fg`, `--voice-muted`, `--voice-accent`, `--voice-danger`, `--voice-radius`, `--voice-font`, and `--voice-highlight` for the ring drawn round what it's about to press (match your own focus ring).
+- **Debug recording.** `record: true` emits a `turn` event per request with the recording (16 kHz WAV), the raw and repaired text, the plan, step outcomes, errors and timings, so you can save sessions on a preview build. Keep it off in production: recordings and transcripts are personal information.
 
 ## Server hooks
 

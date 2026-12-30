@@ -175,6 +175,26 @@ export interface VoiceEvents {
   error: { message: string; code: string };
   fallback: { from: "gateway" | "local"; to: "browser"; reason: string };
   mic: { open: boolean };
+  /** One whole request, for debugging. Only fires when `record` is on. */
+  turn: VoiceTurn;
+}
+
+/** Everything about one request: what was recorded, heard, planned and done. */
+export interface VoiceTurn {
+  /** The recording as 16 kHz mono WAV (local and server speech; not the browser's own recogniser). */
+  audio?: Blob;
+  /** The text as the speech model returned it. */
+  raw?: string;
+  /** The text after word repair, which is what was acted on. */
+  heard?: string;
+  plan?: Plan;
+  results?: { step: Step; outcome: StepOutcome }[];
+  said?: string;
+  error?: { message: string; code: string };
+  /** Page path when the request started. */
+  path?: string;
+  startedAt: number;
+  ms: number;
 }
 
 export type Listener<T> = (payload: T) => void;

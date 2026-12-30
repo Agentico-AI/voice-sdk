@@ -34,6 +34,8 @@ export interface EarHandlers {
   /** Local speech is downloading its model: 0 to 1, or undefined when the size isn't known yet. */
   onLoading?: (progress: number | undefined) => void;
   onReady?: () => void;
+  /** The recording as 16 kHz WAV, given only when the app turned on `record` (for debugging). */
+  onAudio?: (wav: Blob) => void;
 }
 
 export interface Ear {
@@ -262,6 +264,7 @@ export class GatewayEar implements Ear {
       // Some speech models only take WAV; if converting fails, send the recording as it is.
       const audio = this.format === "wav" ? await recordingToWav(blob).catch(() => blob) : blob;
       if (this.closed || ctrl.signal.aborted) return;
+      this.handlers.onAudio?.(audio);
       const res = await this.fetchImpl(`${this.endpoint}/transcribe`, { method: "POST", headers: { "content-type": audio.type || "audio/webm" }, body: audio, signal: ctrl.signal });
       const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
       if (this.closed || ctrl.signal.aborted) return; // Stop was pressed while it was transcribing

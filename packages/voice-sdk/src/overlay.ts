@@ -5,7 +5,8 @@ import type { VoiceState } from "./types";
  * the confirm card, a typed-command box and a highlight over the element being used.
  * Lives in a Shadow DOM so the app's CSS can't break it, and it is skipped by the snapshot.
  * Theme with CSS variables on the host: --voice-bg, --voice-fg, --voice-muted,
- * --voice-accent, --voice-danger, --voice-radius, --voice-font.
+ * --voice-accent, --voice-highlight (the ring round what it's about to press), --voice-danger,
+ * --voice-radius, --voice-font.
  */
 
 const CSS = `
@@ -30,6 +31,11 @@ const CSS = `
 .heard { color: var(--voice-muted, #b5c0c2); font-style: italic; min-height: 0; }
 .heard:empty, .msg:empty { display: none; }
 .msg { white-space: pre-wrap; }
+.bar { height: 6px; margin-top: 8px; border-radius: 3px; background: rgba(255,255,255,.14); overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: var(--voice-accent, #f4f4f2); transition: width .2s; }
+.bar.busy > i { width: 30%; animation: slide 1.2s infinite ease-in-out; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { .bar.busy > i { animation: none; width: 100%; opacity: .5; } }
 .err { color: var(--voice-danger, #ff8b8e); }
 button { font: inherit; font-weight: 600; border-radius: 999px; padding: 6px 14px; cursor: pointer;
   border: 1px solid var(--voice-border, #2c3a3d); background: transparent; color: inherit; }
@@ -40,7 +46,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--voice-accen
 .confirm[hidden], .stop[hidden] { display: none; }
 form { display: flex; gap: 6px; }
 input { flex: 1; font: inherit; color: inherit; background: transparent; border: 1px solid var(--voice-border, #2c3a3d); border-radius: 999px; padding: 6px 12px; }
-.hl { position: fixed; z-index: 2147483645; pointer-events: none; border: 2px solid var(--voice-accent, #f4f4f2);
+.hl { position: fixed; z-index: 2147483645; pointer-events: none; border: 2px solid var(--voice-highlight, var(--voice-accent, #f4f4f2));
   border-radius: 8px; box-shadow: 0 0 0 4px rgba(244,244,242,.18); transition: all .15s ease; }
 .hl[hidden] { display: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -79,6 +85,7 @@ export class Overlay {
   private levelEl: HTMLElement;
   private heardEl: HTMLElement;
   private msgEl: HTMLElement;
+  private barEl!: HTMLElement;
   private confirmEl: HTMLElement;
   private stopBtn: HTMLButtonElement;
   private input: HTMLInputElement;
@@ -146,6 +153,8 @@ export class Overlay {
 
     this.heardEl = h("div", { class: "heard" });
     this.msgEl = h("div", { class: "msg", id: "voice-msg" });
+    this.barEl = h("div", { class: "bar", role: "progressbar", "aria-label": "Getting voice ready", "aria-valuemin": "0", "aria-valuemax": "100", hidden: "" });
+    this.barEl.append(h("i"));
     this.confirmEl = h("div", { class: "confirm", role: "group", "aria-label": "Confirm this step", hidden: "" });
     const no = h("button", { type: "button" }, "Cancel") as HTMLButtonElement;
     const yes = h("button", { type: "button", class: "primary" }, "Confirm") as HTMLButtonElement;
@@ -166,7 +175,7 @@ export class Overlay {
     });
 
     this.live = h("div", { class: "sr", "aria-live": "polite" });
-    this.panel.append(top, this.heardEl, this.msgEl, this.confirmEl, ...(this.typing ? [form] : []), this.live);
+    this.panel.append(top, this.heardEl, this.msgEl, this.barEl, this.confirmEl, ...(this.typing ? [form] : []), this.live);
     this.hl = h("div", { class: "hl", hidden: "", "aria-hidden": "true" });
     this.root.append(this.panel, this.hl);
     (doc.body ?? doc.documentElement).append(this.host);
@@ -223,6 +232,21 @@ export class Overlay {
     this.msgEl.textContent = text;
     this.msgEl.classList.toggle("err", error);
     if (text) this.live.textContent = text;
+  }
+
+  /** A download bar: a fraction 0 to 1, null for "busy, size unknown", undefined to hide it. */
+  setProgress(p: number | null | undefined): void {
+    this.barEl.hidden = p === undefined;
+    this.barEl.classList.toggle("busy", p === null);
+    const fill = this.barEl.firstElementChild as HTMLElement;
+    if (typeof p === "number") {
+      const pct = Math.max(0, Math.min(100, Math.round(p * 100)));
+      fill.style.width = `${pct}%`;
+      this.barEl.setAttribute("aria-valuenow", String(pct));
+    } else {
+      fill.style.width = "";
+      this.barEl.removeAttribute("aria-valuenow");
+    }
   }
 
   askConfirm(question: string): void {
