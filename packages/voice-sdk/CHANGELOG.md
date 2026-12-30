@@ -1,5 +1,11 @@
 # @agentico-ai/voice-sdk
 
+## 0.1.0-beta.16
+
+### Patch Changes
+
+- [#40](https://github.com/Agentico-AI/voice-sdk/pull/40) [`b2b939e`](https://github.com/Agentico-AI/voice-sdk/commit/b2b939ebea74ef0347a389bb3fbb0d3f26d835bb) Thanks [@roblineker](https://github.com/roblineker)! - Local speech: pin the model with `local.revision`, `voiceRoutes({ speech: false })` switches off /transcribe and /speak, `preloadLocalSpeech` is exported from `/react`, and the panel no longer says "type instead" when `typing: false`.
+
 ## 0.1.0-beta.15
 
 ### Patch Changes
