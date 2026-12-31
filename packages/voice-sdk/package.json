@@ -64,14 +64,16 @@
     },
     "./voice.js": "./dist/voice.global.js",
     "./package.json": "./package.json",
-    "./local-worker": "./dist/local-worker.js"
+    "./local-worker": "./dist/local-worker.js",
+    "./tinyasr-worker": "./dist/tinyasr-worker.js"
   },
   "unpkg": "./dist/voice.global.js",
   "jsdelivr": "./dist/voice.global.js",
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "keywords": [
     "voice",

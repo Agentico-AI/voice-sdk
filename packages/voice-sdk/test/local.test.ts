@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// Local speech: Moonshine in the browser. The real model is checked by hand in Chrome; these test the plumbing.
+// Local speech: Moonshine or TinyASR in the browser. The real model is checked by hand in Chrome; these test the plumbing.
 import { describe, expect, it, vi } from "vitest";
-import { LocalEar, preloadLocalSpeech, closeLocalSpeech, trimSilence, type Transcriber } from "../src/local";
+import { LocalEar, preloadLocalSpeech, closeLocalSpeech, trimSilence, tinyasrPack, loadMessage, TINYASR_REVISION, TINYASR_WASM_URL, type Transcriber } from "../src/local";
 
 const tone = (secs: number, amp: number) => Float32Array.from({ length: Math.round(secs * 16000) }, (_, i) => amp * Math.sin(i / 5));
 const join = (...parts: Float32Array[]) => {
@@ -79,6 +79,81 @@ describe("the Moonshine worker protocol", () => {
     const ear = new LocalEar(h, true, opts, { decode: async () => tone(1, 0.3) });
     await ear.transcribe(new Blob(["x"]));
     expect(h.onText).toHaveBeenCalledWith("go to domains");
+    closeLocalSpeech();
+  });
+});
+
+describe("TinyASR model selection", () => {
+  it("picks a language's own pack, else the first pack that has it", () => {
+    expect(tinyasrPack()).toEqual({ pack: "en-ru-uk", lang: "en" });
+    expect(tinyasrPack("en-AU")).toEqual({ pack: "en-ru-uk", lang: "en" });
+    expect(tinyasrPack("fr-FR")).toEqual({ pack: "fr-de", lang: "fr" });
+    expect(tinyasrPack("fa")).toEqual({ pack: "fa", lang: "fa" });
+    expect(tinyasrPack("bn")).toEqual({ pack: "bn", lang: "bn" });
+    expect(tinyasrPack("pt_BR")).toEqual({ pack: "en-es-it-pt", lang: "pt" });
+    expect(tinyasrPack("xx")).toBeUndefined();
+  });
+
+  it("loads pinned files from Hugging Face and jsDelivr, or the app's own copies", () => {
+    expect(loadMessage({ model: "tinyasr" })).toEqual({
+      type: "load",
+      model: `https://huggingface.co/TelegramMessenger/TinyASR/resolve/${TINYASR_REVISION}/models/en-ru-uk.tzf.gz`,
+      vad: `https://huggingface.co/TelegramMessenger/TinyASR/resolve/${TINYASR_REVISION}/models/silero_vad.onnx.gz`,
+      wasm: TINYASR_WASM_URL,
+      lang: "en",
+    });
+    expect(TINYASR_WASM_URL).toMatch(/^https:\/\/cdn\.jsdelivr\.net\/gh\/dkaraush\/tinyasr@[0-9a-f]{40}\/web\/$/);
+    const own = loadMessage({ model: "tinyasr", language: "de", modelUrl: "https://example.com/asr/", wasmUrl: "/wasm/" });
+    expect(own).toMatchObject({ model: "https://example.com/asr/models/fr-de.tzf.gz", vad: "https://example.com/asr/models/silero_vad.onnx.gz", wasm: "/wasm/", lang: "de" });
+    // a language TinyASR doesn't have falls back to English rather than failing
+    expect(loadMessage({ model: "tinyasr", language: "xx" })).toMatchObject({ lang: "en" });
+  });
+
+  it("leaves Moonshine as it was, and the default", () => {
+    expect(loadMessage({})).toMatchObject({ model: "onnx-community/moonshine-base-ONNX", device: "auto" });
+    expect(loadMessage({ model: "moonshine-tiny", language: "fr" })).toMatchObject({ model: "onnx-community/moonshine-tiny-ONNX" });
+  });
+});
+
+describe("the TinyASR worker protocol", () => {
+  it("loads once, sends hints with each recording, and drops the hints for Moonshine", async () => {
+    const posted: Record<string, unknown>[] = [];
+    class FakeWorker {
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      onerror: (() => void) | null = null;
+      postMessage(m: Record<string, unknown>) {
+        posted.push(m);
+        const reply = (d: unknown) => setTimeout(() => this.onmessage?.({ data: d } as MessageEvent), 1);
+        if (m.type === "load") {
+          reply({ type: "progress", file: "model", loaded: 10, total: 40 });
+          reply({ type: "progress", file: "vad", loaded: 10, total: 10 });
+          reply({ type: "ready", device: "wasm x1" });
+        } else reply({ type: "result", id: m.id, text: "add an entity called Saltbush Holdings" });
+      }
+      terminate() {}
+    }
+    closeLocalSpeech();
+    const progress: (number | undefined)[] = [];
+    const opts = { model: "tinyasr", language: "en-AU", worker: () => new FakeWorker() as unknown as Worker };
+    await preloadLocalSpeech(opts, (p) => progress.push(p));
+    expect(progress.at(-1)).toBe(0.4);
+    const h = { onText: vi.fn(), onError: vi.fn() };
+    const ear = new LocalEar(h, true, opts, { decode: async () => tone(1, 0.3) });
+    ear.keywords = () => ["Saltbush Holdings", "Harbour Kite"];
+    await ear.transcribe(new Blob(["x"]));
+    expect(h.onText).toHaveBeenCalledWith("add an entity called Saltbush Holdings");
+    expect(posted.filter((m) => m.type === "load")).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ lang: "en", model: expect.stringContaining("/models/en-ru-uk.tzf.gz") });
+    expect(posted.find((m) => m.type === "transcribe")).toMatchObject({ hints: "Saltbush Holdings, Harbour Kite" });
+    closeLocalSpeech();
+
+    posted.length = 0;
+    const moon = new LocalEar(h, true, { model: "moonshine-tiny", worker: () => new FakeWorker() as unknown as Worker }, { decode: async () => tone(1, 0.3) });
+    const keywords = vi.fn(() => ["Saltbush"]);
+    moon.keywords = keywords;
+    await moon.transcribe(new Blob(["x"]));
+    expect(keywords).not.toHaveBeenCalled();
+    expect(posted.find((m) => m.type === "transcribe")).not.toHaveProperty("hints");
     closeLocalSpeech();
   });
 });
