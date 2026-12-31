@@ -1,6 +1,7 @@
 /**
- * Local speech: Moonshine speech-to-text running in the browser, in a worker. No server, no keys,
- * and audio never leaves the machine. The model downloads once on first use and is cached.
+ * Local speech: Moonshine or Telegram's TinyASR speech-to-text running in the browser, in a worker.
+ * No server, no keys, and audio never leaves the machine. The model downloads once on first use and
+ * is cached.
  */
 import { encodeWav, recordingToSamples } from "./audio";
 import { SpeechFailure, type Ear, type EarHandlers } from "./speech";
@@ -15,11 +16,36 @@ const MODELS: Record<string, string> = {
   "moonshine-tiny": "onnx-community/moonshine-tiny-ONNX",
 };
 
+/** TinyASR's language packs on Hugging Face (TelegramMessenger/TinyASR, Apache-2.0), pinned to this commit. */
+export const TINYASR_REVISION = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239";
+/** TinyASR's WebAssembly build (github.com/dkaraush/tinyasr, Apache-2.0), pinned to this commit on jsDelivr. */
+export const TINYASR_WASM_URL = "https://cdn.jsdelivr.net/gh/dkaraush/tinyasr@c2e03f26442ab2e4b9e14c3919a85eede2f86d84/web/";
+/** One file per pack, named by its languages. */
+const TINYASR_PACKS = ["en-ru-uk", "en-es-it-pt", "en-fa", "en-km", "am", "ar", "be", "bg-sr-hr-bs-sl-mk", "bn", "el", "fa", "fr-de", "gu-bn-pa-si-or-as", "he", "hi-mr-ur", "hu-fi-et", "id-ms", "ja", "ka-hy", "kk-ky", "ko", "ku", "lt-lv", "mn", "my", "nl-sv-no-da-is-af", "pl-cs-sk", "ro-sq", "ta-te-kn-ml", "tg", "th-lo", "tk", "tr-az", "tt-ba", "uz", "vi", "yue", "zh"];
+
+/** The TinyASR pack for a language ("en", "en-AU", "fr"): its own pack if it has one, else the first that has it. */
+export function tinyasrPack(language = "en"): { pack: string; lang: string } | undefined {
+  const lang = language.toLowerCase().split(/[-_]/)[0]!;
+  const pack = TINYASR_PACKS.find((p) => p === lang) ?? TINYASR_PACKS.find((p) => p.split("-").includes(lang));
+  return pack ? { pack, lang } : undefined;
+}
+
+const isTinyasr = (model?: string) => model === "tinyasr";
+
 export interface LocalSpeechOptions {
-  /** "moonshine-base" (default, more accurate) or "moonshine-tiny" (smaller download), or a Hugging Face model id. */
+  /**
+   * "moonshine-base" (default), "moonshine-tiny" (smaller download), "tinyasr" (Telegram's TinyASR:
+   * the most accurate here, 75 languages, about 35 MB), or a Hugging Face id of a Moonshine-style model.
+   */
   model?: string;
-  /** Pin the model's Hugging Face revision (a commit hash or tag). Default "main". */
+  /** TinyASR only: the language to listen for, e.g. "en" or "fr-FR". Default: the voice's lang, else "en". */
+  language?: string;
+  /** Pin the model's Hugging Face revision (a commit hash or tag). Default "main" (TinyASR: a pinned commit). */
   revision?: string;
+  /** TinyASR only: a folder URL holding models/<pack>.tzf.gz and models/silero_vad.onnx.gz. Default: Hugging Face. */
+  modelUrl?: string;
+  /** TinyASR only: a folder URL holding tinyasr.wasm and tinyasr-relaxed.wasm. Default: a pinned jsDelivr URL. */
+  wasmUrl?: string;
   /** "auto" (default) uses the GPU when it can, else the CPU. */
   device?: "auto" | "webgpu" | "wasm";
   /** Where to load transformers.js from. Default: a pinned jsDelivr URL. */
@@ -39,13 +65,14 @@ export function setAssetBase(url: string | undefined): void {
   assetBase = url;
 }
 
-function defaultWorker(): Worker {
+function defaultWorker(tinyasr: boolean): Worker {
   let url: URL;
   try {
-    url = new URL("./local-worker.js", import.meta.url);
+    // Written out twice so bundlers can see both files.
+    url = tinyasr ? new URL("./tinyasr-worker.js", import.meta.url) : new URL("./local-worker.js", import.meta.url);
   } catch {
     if (!assetBase) throw new SpeechFailure("Local speech can't find its worker. Pass local.worker.", "unsupported");
-    url = new URL("./local-worker.js", assetBase);
+    url = new URL(tinyasr ? "./tinyasr-worker.js" : "./local-worker.js", assetBase);
   }
   // Some bundlers (Turbopack) hand back a root-relative path here: resolve it against the page.
   if (typeof location !== "undefined") url = new URL(String(url.href ?? url), location.href);
@@ -60,12 +87,24 @@ function defaultWorker(): Worker {
 export interface Transcriber {
   /** Starts loading if it hasn't, and resolves once ready. */
   ready(onProgress?: (p: number | undefined) => void): Promise<void>;
-  transcribe(samples: Float32Array): Promise<string>;
+  /** hints: words the app expects (on screen, in its commands). TinyASR uses them; Moonshine ignores them. */
+  transcribe(samples: Float32Array, hints?: string[]): Promise<string>;
   close(): void;
 }
 
-/** Moonshine in a worker. One per page: the model loads once and every voice instance shares it. */
-class MoonshineWorker implements Transcriber {
+/** What the worker is told to load. */
+export function loadMessage(options: LocalSpeechOptions): Record<string, unknown> {
+  if (isTinyasr(options.model)) {
+    const { pack, lang } = tinyasrPack(options.language) ?? tinyasrPack("en")!;
+    const base = options.modelUrl ?? `https://huggingface.co/TelegramMessenger/TinyASR/resolve/${options.revision ?? TINYASR_REVISION}/`;
+    return { type: "load", model: new URL(`models/${pack}.tzf.gz`, base).href, vad: new URL("models/silero_vad.onnx.gz", base).href, wasm: options.wasmUrl ?? TINYASR_WASM_URL, lang };
+  }
+  const model = MODELS[options.model ?? "moonshine-base"] ?? options.model ?? MODELS["moonshine-base"]!;
+  return { type: "load", lib: options.transformersUrl ?? TRANSFORMERS_URL, model, revision: options.revision, device: options.device ?? "auto" };
+}
+
+/** A speech model in a worker. One per page: the model loads once and every voice instance shares it. */
+class LocalWorker implements Transcriber {
   private worker?: Worker;
   private loading?: Promise<void>;
   private next = 0;
@@ -80,7 +119,7 @@ class MoonshineWorker implements Transcriber {
     this.loading ??= new Promise<void>((resolve, reject) => {
       let worker: Worker;
       try {
-        worker = (this.options.worker ?? defaultWorker)();
+        worker = this.options.worker ? this.options.worker() : defaultWorker(isTinyasr(this.options.model));
       } catch (e) {
         reject(e instanceof SpeechFailure ? e : new SpeechFailure("This browser can't run local speech.", "unsupported"));
         return;
@@ -115,18 +154,17 @@ class MoonshineWorker implements Transcriber {
         this.loading = undefined;
         reject(new SpeechFailure("Couldn't start local speech.", "unsupported"));
       };
-      const model = MODELS[this.options.model ?? "moonshine-base"] ?? this.options.model ?? MODELS["moonshine-base"]!;
-      worker.postMessage({ type: "load", lib: this.options.transformersUrl ?? TRANSFORMERS_URL, model, revision: this.options.revision, device: this.options.device ?? "auto" });
+      worker.postMessage(loadMessage(this.options));
     });
     return this.loading;
   }
 
-  async transcribe(samples: Float32Array): Promise<string> {
+  async transcribe(samples: Float32Array, hints?: string[]): Promise<string> {
     await this.ready();
     const id = ++this.next;
     return new Promise<string>((resolve, reject) => {
       this.waiting.set(id, { resolve, reject });
-      this.worker!.postMessage({ type: "transcribe", id, audio: samples }, [samples.buffer]);
+      this.worker!.postMessage({ type: "transcribe", id, audio: samples, ...(hints?.length ? { hints: hints.join(", ") } : {}) }, [samples.buffer]);
     });
   }
 
@@ -143,13 +181,13 @@ class MoonshineWorker implements Transcriber {
   }
 }
 
-let shared: MoonshineWorker | undefined;
+let shared: LocalWorker | undefined;
 let sharedKey = "";
-function sharedTranscriber(options: LocalSpeechOptions): MoonshineWorker {
-  const key = JSON.stringify([options.model, options.revision, options.device, options.transformersUrl]);
+function sharedTranscriber(options: LocalSpeechOptions): LocalWorker {
+  const key = JSON.stringify(loadMessage(options));
   if (!shared || (key !== sharedKey && !options.worker)) {
     shared?.shutdown();
-    shared = new MoonshineWorker(options);
+    shared = new LocalWorker(options);
     sharedKey = key;
   }
   return shared;
@@ -198,11 +236,13 @@ export class LocalEar implements Ear {
   private closed = false;
   private engine: Transcriber;
   private decode: (blob: Blob) => Promise<Float32Array>;
+  /** Words to bias the model towards with each recording (TinyASR uses them). */
+  keywords?: () => string[];
 
   constructor(
     private readonly handlers: EarHandlers,
     manual = false,
-    options: LocalSpeechOptions = {},
+    private readonly options: LocalSpeechOptions = {},
     deps: { engine?: Transcriber; decode?: (blob: Blob) => Promise<Float32Array> } = {},
   ) {
     this.engine = deps.engine ?? sharedTranscriber(options);
@@ -271,7 +311,8 @@ export class LocalEar implements Ear {
         this.handlers.onError(new SpeechFailure("Didn't catch that.", "no_speech")); // under 0.1 s
         return;
       }
-      const text = cleanTranscript(await this.engine.transcribe(samples));
+      const hints = isTinyasr(this.options.model) ? this.keywords?.() : undefined; // Moonshine has no use for them
+      const text = cleanTranscript(await this.engine.transcribe(samples, hints));
       if (this.closed) return;
       if (!text) {
         this.handlers.onError(new SpeechFailure("Didn't catch that. Try again, a little closer to the mic.", "no_speech"));

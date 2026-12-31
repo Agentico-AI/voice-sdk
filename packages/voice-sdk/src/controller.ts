@@ -585,7 +585,7 @@ export class VoiceController {
     const ear: Ear = useGateway
       ? this.withHints(new GatewayEar(this.options.endpoint, this.earHandlers(), this.fetcher(), !this.handsfree, this.options.audioUpload ?? "wav"))
       : local
-        ? new local.LocalEar(this.earHandlers(), !this.handsfree, this.options.local || {})
+        ? this.withHints(new local.LocalEar(this.earHandlers(), !this.handsfree, { language: this.lang(), ...(this.options.local || {}) }))
         : new BrowserEar(this.earHandlers(), this.lang());
     this.ear = ear;
     try {
@@ -654,7 +654,7 @@ export class VoiceController {
   }
 
   /** The app's own words: what's on screen, its commands, and any extra vocabulary it gave. */
-  private withHints(ear: GatewayEar): GatewayEar {
+  private withHints<T extends { keywords?: () => string[] }>(ear: T): T {
     if (this.options.speechHints !== false) ear.keywords = () => this.hintWords();
     return ear;
   }

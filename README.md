@@ -13,7 +13,7 @@ Voice navigation and form filling for any web app. Say "open the brand, set crea
 <voice-button speech="local"></voice-button>
 ```
 
-That's it. Speech is turned into text on the user's own machine by [Moonshine](https://huggingface.co/onnx-community/moonshine-base-ONNX), running in the browser, and the built-in planner works out the clicks and typing. No server, no keys, no cost, and audio never leaves the machine. The model downloads once on first use (about 60 MB, or 26 MB with `local: { model: "moonshine-tiny" }`) and the browser caches it. English only.
+That's it. Speech is turned into text on the user's own machine by [Moonshine](https://huggingface.co/onnx-community/moonshine-base-ONNX), running in the browser, and the built-in planner works out the clicks and typing. No server, no keys, no cost, and audio never leaves the machine. The model downloads once on first use (about 60 MB, or 26 MB with `local: { model: "moonshine-tiny" }`) and the browser caches it. English only. For better accuracy and 75 languages, use Telegram's [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) with `local: { model: "tinyasr" }` (about 34 MB).
 
 In React, `<VoiceButton speech="local" />` does the same. With the default `speech: "auto"`, local speech is used whenever your server has no speech set up.
 
@@ -48,10 +48,10 @@ export const { GET, POST } = voiceRoutes({ preset: "private", region: "au", auth
 |---|---|---|---|---|
 | `private` (default) | MAI-Transcribe-2.5 | MAI-Voice-2.1-Flash | Claude Haiku 5.5 | Most apps. Zero data retention and no training are required on every call |
 | `accuracy` | ElevenLabs Scribe v3 | MAI-Voice-2.1-Flash | Claude Haiku 5.5 | You want the last fraction of accuracy and don't need zero retention |
-| `hybrid` (client) | Moonshine, in the browser | the device's voice | your server | Audio must never leave the device |
-| `local` (client) | Moonshine, in the browser | the device's voice | built-in planner | No server at all: demos, prototypes, static sites |
+| `hybrid` (client) | Moonshine (or TinyASR), in the browser | the device's voice | your server | Audio must never leave the device |
+| `local` (client) | Moonshine (or TinyASR), in the browser | the device's voice | built-in planner | No server at all: demos, prototypes, static sites |
 
-Why these models (checked 30 December 2026):
+Why these models (checked 30 December 2026, local speech rerun 31 December 2026):
 
 | Speech to text | Word error rate, [Artificial Analysis](https://artificialanalysis.ai/speech-to-text/non-streaming/) | Our 20 app commands | Zero retention on AI Gateway | Cost per hour |
 |---|---|---|---|---|
@@ -60,13 +60,23 @@ Why these models (checked 30 December 2026):
 | AssemblyAI STT-3.7 | 2.44% | not run (no ZDR) | No | US$0.21 |
 | OpenAI GPT Transcribe | 3.25% | not run (no ZDR) | No | US$0.27 |
 | Mistral Voxtral Mini 3.1 | | 10% (17 of 20) | Yes | US$0.21 |
+| TinyASR (Telegram), in the browser, with on-screen hints | 7.8% on FLEURS English (vendor) | 8.9% (17 of 20) | Never leaves the device | free |
+| TinyASR (Telegram), in the browser, no hints | 7.8% on FLEURS English (vendor) | 15.6% (14 of 20) | Never leaves the device | free |
 | Moonshine Base, in the browser | about 10% (vendor) | 17.8% (11 of 20) | Never leaves the device | free |
 | Moonshine Tiny, in the browser | about 12.7% (vendor) | 16.7% (12 of 20) | Never leaves the device | free |
+
+Local speech on one Windows laptop, headless Chromium, one CPU thread, an empty cache, 31 December 2026 (all three in the same run):
+
+| Local model | Download (all files) | First load | Load from cache | Per command (median) | Languages |
+|---|---|---|---|---|---|
+| TinyASR, `local: { model: "tinyasr" }` | 34 MB | 4.0 s | 1.0 s | 0.7 s | 75 |
+| Moonshine Base (default) | 65 MB | 10.3 s | 4.2 s | 0.4 s | English |
+| Moonshine Tiny | 32 MB | 7.8 s | 3.3 s | 0.2 s | English |
 
 - **Listening:** MAI-Transcribe-2.5 is level with the best model on the public benchmark, costs half as much, and is the only top model with audited zero retention. It also takes keyword hints: Voice SDK sends the words on screen and in your commands (`speechHints`, on by default, with emails, links and long numbers left out), plus any `keywords` you pass to `voiceRoutes`.
 - **Speaking:** MAI-Voice-2.1-Flash has audited zero retention at US$15 per million characters. In `feedback: "sounds"` mode only answers and confirm questions are spoken, so it costs very little.
 - **Planning:** Claude Haiku 5.5 has audited zero retention, US$0.10 per million tokens in and US$0.50 out, about half a second to first token, and runs in Sydney with `region: "au"`. No speech model has an Australian region yet, so speech runs in the US.
-- **Local speech** makes about 8 times as many mistakes on app commands as MAI, and downloads about 60 MB once. Use it when audio must stay on the device, not for accuracy.
+- **Local speech** with Moonshine makes about 8 times as many mistakes on app commands as MAI, and downloads about 60 MB once. TinyASR halves that: it gets the same on-screen hints as MAI (`speechHints`), which fixed names like "Saltbush Holdings" and "Harbour Kite" in our test, downloads 34 MB and loads faster, but takes about 0.3 s longer per command. Use local speech when audio must stay on the device, not for accuracy.
 - Our test used 20 commands read by a synthetic voice, so treat the ranking as reliable and the exact numbers as rough. Microsoft (Azure) meets Vercel's Standard audited ZDR, not Strict.
 
 ## Any frontend, one script tag
@@ -122,14 +132,18 @@ Names are worked out like a screen reader does. They include the text of `aria-l
 | Option | What it does |
 |---|---|
 | `speech: "local"` | Always local. `"auto"` uses your server's speech if it's set up, else local, else the browser's recogniser |
-| `local: { model }` | `"moonshine-base"` (default, about 60 MB) or `"moonshine-tiny"` (about 26 MB), or a Hugging Face model id |
-| `local: { device }` | `"auto"` (GPU via WebGPU when available, else CPU), `"webgpu"` or `"wasm"` |
-| `local: { revision }` | Pin the model to a Hugging Face commit or tag, so an upstream change can't alter it. Default `main` |
-| `local: { transformersUrl }` | Where transformers.js loads from. Default: a pinned jsDelivr URL. Self-host it for a strict CSP |
-| `local: { worker }` | Make the worker yourself, if your bundler needs it |
+| `local: { model }` | `"moonshine-base"` (default, about 60 MB), `"moonshine-tiny"` (about 26 MB), `"tinyasr"` (Telegram's TinyASR, about 34 MB, the most accurate, 75 languages), or a Hugging Face model id |
+| `local: { language }` | TinyASR only: the language to listen for, such as `"en"` or `"fr-FR"`. Default: the voice's `lang`, else English. It picks the matching language pack |
+| `local: { device }` | Moonshine only: `"auto"` (GPU via WebGPU when available, else CPU), `"webgpu"` or `"wasm"`. TinyASR runs on the CPU |
+| `local: { revision }` | Pin the model to a Hugging Face commit or tag, so an upstream change can't alter it. Default `main` (TinyASR: a pinned commit) |
+| `local: { transformersUrl }` | Moonshine only: where transformers.js loads from. Default: a pinned jsDelivr URL. Self-host it for a strict CSP |
+| `local: { modelUrl }`, `local: { wasmUrl }` | TinyASR only: your own copies of its files. `modelUrl` is a folder with `models/<pack>.tzf.gz` and `models/silero_vad.onnx.gz`; `wasmUrl` a folder with `tinyasr.wasm` and `tinyasr-relaxed.wasm`. Default: Hugging Face and a pinned jsDelivr URL |
+| `local: { worker }` | Make the worker yourself, if your bundler needs it (`@agentico-ai/voice-sdk/local-worker`, or `/tinyasr-worker` for TinyASR) |
 | `local: false` | No local speech, so `"auto"` falls back to the browser's recogniser |
 
 `preloadLocalSpeech()` (from the core or `/react`) starts the download early, for example when someone turns voice on. If the app only uses local speech, pass `speech: false` to `voiceRoutes` so `/transcribe` and `/speak` are switched off. The model files come from Hugging Face and transformers.js from jsDelivr, so a strict `connect-src` or `script-src` needs those (or your own copies). The CPU runs faster when the page is cross-origin isolated (COOP and COEP headers). If local speech can't load in `"auto"` mode, it falls back to the browser's recogniser, which sends audio to Google or Microsoft: pass `local` options with `speech: "local"` to stay fully local. The Moonshine English models are MIT licensed, and transformers.js is Apache-2.0.
+
+TinyASR is by Telegram ([model card](https://huggingface.co/TelegramMessenger/TinyASR), [source](https://github.com/dkaraush/tinyasr)), Apache-2.0, and was trained mainly on YODAS (CC BY 3.0). Its recogniser, features, tokeniser and decoder all live in one WebAssembly file of about 0.9 MB, so nothing else is needed. Voice SDK loads the language pack from Telegram's Hugging Face repo and the WebAssembly build from jsDelivr, each pinned to a commit, and keeps the pack in the browser's Cache API. It needs WebAssembly SIMD and `DecompressionStream` (Chrome 91, Firefox 113, Safari 16.4 or later). With TinyASR, the words on screen and in your commands are sent to the model as hints, on the device (`speechHints: false` turns that off). See [third-party notices](./packages/voice-sdk/THIRD_PARTY_NOTICES.md).
 
 ## Imports (one package)
 
